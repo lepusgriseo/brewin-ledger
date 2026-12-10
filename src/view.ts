@@ -1,0 +1,538 @@
+// The Ledger: Month (what's left, where it went, every entry), Bills, Worth (accounts and goals) and
+// Ahead (the next twelve months).
+
+import { ItemView, TFile, WorkspaceLeaf, debounce } from "obsidian";
+import type BrewinLedgerPlugin from "./main";
+import { Account, GROUPS, OWNER_LABEL, Side, balance, effect, incomeNames, isSetUp, monthSummary, netWorth, toSettle, worthOverTime } from "./ledger";
+import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, priceChange, upcoming, yearly } from "./bills";
+import { billsToCome, lookAhead } from "./forecast";
+import { goalProgress } from "./goals";
+import { Row, mainOf, same, subOf } from "./table";
+import { Data } from "./store";
+import { money, pounds } from "./money";
+import { addDays, addMonths, dayLabel, daysBetween, isMonth, monthEnd, monthName, monthOf, monthShort, niceDate, todayISO, weekStart } from "./dates";
+import { lineChart } from "./charts";
+import { C, button, chip, iconButton, meter, segments, tappable } from "./ui";
+import { EntryModal } from "./entryModal";
+import { SettleModal } from "./settleModal";
+import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, SetupModal } from "./recordModals";
+
+export const LEDGER_VIEW = "brewin-ledger-view";
+export type Tab = "month" | "bills" | "worth" | "ahead";
+export const TABS: [Tab, string][] = [["month", "Month"], ["bills", "Bills"], ["worth", "Worth"], ["ahead", "Ahead"]];
+
+export class LedgerView extends ItemView {
+  private tab: Tab = "month";
+  private month = monthOf(todayISO());
+  private side: Side = "mine";
+  private only: string | null = null;
+  private extra = 0;
+  private showAll = false;
+  private unsub: (() => void) | null = null;
+  private drawnOn = "";
+  private width = 0;
+  private refresh = debounce(() => this.render(), 80, true);
+
+  constructor(leaf: WorkspaceLeaf, private plugin: BrewinLedgerPlugin) {
+    super(leaf);
+  }
+  getViewType(): string {
+    return LEDGER_VIEW;
+  }
+  getDisplayText(): string {
+    return "Ledger";
+  }
+  getIcon(): string {
+    return "wallet";
+  }
+
+  async onOpen(): Promise<void> {
+    this.contentEl.addClass("brewin-ledger");
+    this.unsub = this.plugin.store.onChange(() => this.refresh());
+    // Left open overnight, "today" and the bills due move on.
+    this.registerInterval(window.setInterval(() => {
+      if (this.drawnOn && this.drawnOn !== todayISO()) {
+        if (this.month === monthOf(this.drawnOn)) this.month = monthOf(todayISO());
+        this.render();
+      }
+    }, 60000));
+    this.render();
+  }
+  async onClose(): Promise<void> {
+    this.unsub?.();
+  }
+  onResize(): void {
+    const w = Math.round(this.contentEl.clientWidth);
+    if (w && Math.abs(w - this.width) > 20) this.refresh();
+  }
+  show(tab: Tab): void {
+    this.tab = tab;
+    this.render();
+    this.contentEl.scrollTop = 0;
+  }
+
+  private cur = (p: number): string => money(p, this.plugin.settings.currency);
+  private short = (p: number): string => pounds(p, this.plugin.settings.currency);
+
+  render(): void {
+    const root = this.contentEl;
+    const scroll = root.scrollTop;
+    this.width = Math.round(root.clientWidth);
+    this.drawnOn = todayISO();
+    root.empty();
+    const { store } = this.plugin;
+    const head = root.createDiv({ cls: C("head") });
+    head.createDiv({ cls: C("title"), text: "Ledger" });
+    const undo = store.undoLabel();
+    const u = iconButton(head, "undo-2", undo ? `Undo ${undo}` : "Nothing to undo", () => void this.plugin.undo());
+    u.disabled = !undo;
+    button(head, "Add", { icon: "plus", cta: true, label: "Add to the ledger", on: () => this.plugin.quickAdd() });
+    if (!store.ready) {
+      root.createDiv({ cls: C("muted"), text: "Reading the notes…" });
+      return;
+    }
+    if (!store.started) return this.drawStart(root);
+
+    const tabs = root.createDiv({ cls: C("tabs") });
+    tabs.setAttr("role", "tablist");
+    for (const [t, label] of TABS) {
+      const b = tabs.createEl("button", { cls: [C("tab"), ...(this.tab === t ? ["is-active"] : [])], text: label });
+      b.setAttr("role", "tab");
+      b.setAttr("aria-selected", this.tab === t ? "true" : "false");
+      b.addEventListener("click", () => this.show(t));
+    }
+    const body = root.createDiv({ cls: C("body") });
+    const d = store.data();
+    this.drawAttention(body, d);
+    if (this.tab === "month") this.drawMonth(body, d);
+    else if (this.tab === "bills") this.drawBills(body, d);
+    else if (this.tab === "worth") this.drawWorth(body, d);
+    else this.drawAhead(body, d);
+    root.scrollTop = scroll;
+  }
+
+  private drawStart(root: HTMLElement): void {
+    const c = root.createDiv({ cls: C("empty") });
+    c.createDiv({ cls: C("card-title"), text: "Start your ledger" });
+    c.createDiv({ text: `This makes a Budget note with a few categories in "${this.plugin.store.folder}". Then you add your accounts and what they hold today.` });
+    button(c, "Start", { cta: true, on: () => void this.plugin.startLedger() });
+  }
+
+  // ── What needs a look ─────────────────────────────────────────────────────
+
+  private drawAttention(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const box = createDiv({ cls: [C("card"), C("attention")] });
+    const line = (text: string, act: string, on: () => void) => {
+      const r = box.createDiv({ cls: C("row") });
+      r.createDiv({ cls: C("grow"), text });
+      button(r, act, { on });
+    };
+    const waiting = d.accounts.filter((a) => !isSetUp(a) && !a.closed).length;
+    if (waiting) line(`${waiting} account${waiting === 1 ? " needs" : "s need"} a balance.`, "Set up", () => new SetupModal(this.app, this.plugin).open());
+    const drafts = d.bills.filter((b) => !b.active && !b.lastPosted).length;
+    if (drafts && this.tab !== "bills") line(`${drafts} bill${drafts === 1 ? "" : "s"} to confirm.`, "Look", () => this.show("bills"));
+    const check = d.rows.filter((r) => r.note === CHECK_NOTE);
+    for (const r of check.slice(0, 3)) line(`Check ${r.what}: ${this.cur(Math.abs(r.amount))}, ${niceDate(r.date)}.`, "Check", () => new EntryModal(this.app, this.plugin, r).open());
+    if (check.length > 3) box.createDiv({ cls: C("muted"), text: `and ${check.length - 3} more amounts to check` });
+    if (!this.plugin.settings.postBills) {
+      const late = d.bills.filter((b) => due(b, today).length).length;
+      if (late) line(`${late} bill${late === 1 ? " is" : "s are"} due, and posting is off in settings.`, "Look", () => this.show("bills"));
+    }
+    for (const p of d.planned.filter((x) => !x.done && (isMonth(x.when) ? monthEnd(x.when) : x.when) < today).slice(0, 3)) {
+      line(`Was ${p.what} (${this.cur(p.amount)}) paid?`, "Answer", () => new PlannedModal(this.app, this.plugin, p).open());
+    }
+    if (d.extra.length) line(`${d.extra.length} posting${d.extra.length === 1 ? " was" : "s were"} made on two devices. Counted once.`, "Tidy", () => void this.plugin.store.tidy());
+    if (d.problems.length) {
+      const det = box.createEl("details");
+      det.createEl("summary", { text: `${d.problems.length} thing${d.problems.length === 1 ? "" : "s"} couldn't be read` });
+      for (const p of d.problems.slice(0, 20)) {
+        const r = det.createDiv({ cls: C("row") });
+        const t = r.createDiv({ cls: C("grow") });
+        t.createDiv({ text: `${p.path.split("/").pop()!.replace(/\.md$/, "")}: ${p.why}` });
+        if (p.raw) t.createDiv({ cls: [C("muted"), C("raw")], text: p.raw });
+        button(r, "Open", { on: () => void this.openNote(p.path, p.line) });
+      }
+    }
+    if (box.childElementCount) body.appendChild(box);
+  }
+  private async openNote(path: string, line = 0): Promise<void> {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(f, { eState: { line } });
+  }
+
+  // ── Month ─────────────────────────────────────────────────────────────────
+
+  private drawMonth(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const now = monthOf(today);
+    const isNow = this.month === now;
+    const hasJoint = d.accounts.some((a) => a.owner === "joint");
+    if (!hasJoint) this.side = "mine";
+    const nav = body.createDiv({ cls: C("nav") });
+    const go = (n: number) => {
+      this.month = addMonths(this.month, n);
+      this.only = null;
+      this.showAll = false;
+      this.render();
+    };
+    iconButton(nav, "chevron-left", "Month before", () => go(-1));
+    nav.createDiv({ cls: C("nav-title"), text: monthName(this.month) });
+    iconButton(nav, "chevron-right", "Month after", () => go(1)).disabled = this.month >= addMonths(now, 1);
+    if (hasJoint) segments<Side>(nav, "Whose", [["mine", "Mine"], ["joint", "Joint"]], this.side, (s) => {
+      this.side = s;
+      this.only = null;
+      this.render();
+    });
+
+    const s = monthSummary(this.month, this.side, d.rows, d.ix, d.cats);
+    const cols = body.createDiv({ cls: C("cols") });
+    const left = cols.createDiv();
+    const hero = left.createDiv({ cls: [C("card"), C("hero")] });
+    if (s.budget !== null) {
+      const coming = isNow ? billsToCome(d.bills, d.ix, today, this.side) : 0;
+      const rest = s.budget - s.spent - coming;
+      const days = daysBetween(today, monthEnd(now)) + 1;
+      hero.createDiv({ cls: C("muted"), text: isNow ? (rest < 0 ? "Over budget by" : "Left to spend") : rest < 0 ? "Went over budget by" : "Under budget by" });
+      hero.createDiv({ cls: [C("hero-figure"), ...(rest < 0 ? ["is-over"] : [])], text: this.cur(Math.abs(rest)) });
+      meter(hero, ((s.spent + coming) / Math.max(1, s.budget)) * 100, "Budget used", rest < 0 ? "over" : "ok");
+      const bits = [`${this.cur(s.spent)} of ${this.cur(s.budget)} spent`];
+      if (coming) bits.push(`${this.cur(coming)} kept for bills to come`);
+      if (isNow && rest > 0) bits.push(`${this.cur(Math.floor(rest / days))} a day until ${niceDate(monthEnd(now))}`);
+      hero.createDiv({ cls: C("muted"), text: bits.join(" · ") });
+    } else {
+      hero.createDiv({ cls: C("muted"), text: isNow ? "Spent so far" : "Spent" });
+      hero.createDiv({ cls: C("hero-figure"), text: this.cur(s.spent) });
+      const r = hero.createDiv({ cls: C("row") });
+      r.createDiv({ cls: [C("muted"), C("grow")], text: "Set a budget to see what's left to spend." });
+      button(r, "Set a budget", { on: () => new BudgetModal(this.app, this.plugin).open() });
+    }
+
+    const tiles = left.createDiv({ cls: C("tiles") });
+    const tile = (label: string, v: string, sub = "") => {
+      const t = tiles.createDiv({ cls: C("tile") });
+      t.createDiv({ cls: C("muted"), text: label });
+      t.createDiv({ cls: C("tile-figure"), text: v });
+      if (sub) t.createDiv({ cls: C("muted"), text: sub });
+      return t;
+    };
+    tile(this.side === "mine" ? "Came in" : "Paid in", this.cur(s.income), s.incomeBy.length > 1 ? s.incomeBy.map((i) => `${i.name} ${this.short(i.amount)}`).join(", ") : "");
+    tile("Went out", this.cur(s.spent));
+    if (s.adjusted) tile("Unexplained", this.cur(s.adjusted), "from balance checks");
+    const owed = toSettle(d.rows, d.ix);
+    if (hasJoint && owed.rows.length) {
+      const t = tile("Joint owes you", this.cur(owed.total), `${owed.rows.length} purchase${owed.rows.length === 1 ? "" : "s"}`);
+      button(t, "Settle up", { on: () => new SettleModal(this.app, this.plugin).open() });
+    }
+
+    const cats = left.createDiv({ cls: C("card") });
+    const ch = cats.createDiv({ cls: C("card-head") });
+    ch.createDiv({ cls: C("card-title"), text: "Where it went" });
+    button(ch, "Budget", { icon: "sliders-horizontal", on: () => new BudgetModal(this.app, this.plugin).open() });
+    if (!s.lines.length) cats.createDiv({ cls: C("muted"), text: "Nothing spent yet." });
+    const top = Math.max(1, ...s.lines.map((l) => l.spent));
+    for (const l of s.lines) {
+      const r = cats.createDiv({ cls: [C("cat"), ...(this.only && same(this.only, l.name) ? ["is-on"] : [])] });
+      const over = l.budget !== null && l.spent > l.budget;
+      const near = l.budget !== null && !over && l.spent > l.budget * 0.85;
+      const h = r.createDiv({ cls: C("row") });
+      h.createDiv({ cls: C("grow"), text: l.name });
+      const words = l.budget === null ? this.cur(l.spent) : `${this.cur(l.spent)} of ${this.short(l.budget)}`;
+      h.createDiv({ cls: C("num"), text: words });
+      meter(r, l.budget === null ? (l.spent / top) * 100 : l.budget ? (l.spent / l.budget) * 100 : 100, l.name, over ? "over" : near ? "near" : "ok");
+      const left2 = l.budget === null ? "no budget" : over ? `${this.cur(l.spent - l.budget)} over` : `${this.cur(l.budget - l.spent)} left`;
+      r.createDiv({ cls: C("muted"), text: left2 });
+      tappable(r, `${l.name}: ${words}, ${left2}. Show its entries`, () => {
+        this.only = this.only && same(this.only, l.name) ? null : l.name;
+        this.render();
+      });
+    }
+
+    this.drawEntries(cols.createDiv(), d, s.daysLogged);
+  }
+
+  private drawEntries(el: HTMLElement, d: Data, daysLogged: number): void {
+    const today = todayISO();
+    const income = incomeNames(d.cats);
+    const touches = (r: Row) => [r.account, r.to].some((n) => n && d.ix.get(n.toLowerCase())?.owner === (this.side === "mine" ? "me" : "joint"));
+    const counted = (r: Row) => effect(r, this.side, d.ix, income);
+    let rows = d.rows.filter((r) => monthOf(r.date) === this.month && (touches(r) || counted(r).kind !== "none"));
+    if (this.only) rows = rows.filter((r) => counted(r).kind === "spending" && same(counted(r).category, this.only!));
+    rows.sort((a, b) => b.date.localeCompare(a.date) || b.line - a.line);
+
+    const card = el.createDiv({ cls: C("card") });
+    const head = card.createDiv({ cls: C("card-head") });
+    head.createDiv({ cls: C("card-title"), text: this.only ?? "Entries" });
+    if (this.only) button(head, "Show all", { icon: "x", on: () => {
+      this.only = null;
+      this.render();
+    } });
+    else head.createDiv({ cls: C("muted"), text: `logged on ${daysLogged} day${daysLogged === 1 ? "" : "s"}` });
+    if (!rows.length) {
+      card.createDiv({ cls: C("muted"), text: this.only ? "Nothing here." : "Nothing logged this month. Add takes a few seconds." });
+      return;
+    }
+    const spent = (list: Row[]) => list.reduce((s, r) => s + (counted(r).kind === "spending" ? counted(r).amount : 0), 0);
+    const LIMIT = 60;
+    const shown = this.showAll ? rows : rows.slice(0, LIMIT);
+    let week = "";
+    let day = "";
+    for (const r of shown) {
+      const w = weekStart(r.date);
+      if (w !== week) {
+        week = w;
+        const h = card.createDiv({ cls: C("week") });
+        h.createSpan({ text: `Week of ${niceDate(w, today)}` });
+        h.createSpan({ cls: C("num"), text: `${this.cur(spent(rows.filter((x) => weekStart(x.date) === w)))} spent` });
+      }
+      if (r.date !== day) {
+        day = r.date;
+        const h = card.createDiv({ cls: C("day") });
+        h.createSpan({ text: dayLabel(day, today) });
+        const sum = spent(rows.filter((x) => x.date === day));
+        if (sum) h.createSpan({ cls: C("num"), text: this.cur(sum) });
+      }
+      const e = card.createDiv({ cls: C("entry") });
+      const main = e.createDiv({ cls: C("grow") });
+      main.createDiv({ cls: C("entry-what"), text: r.what || (r.to ? "Moved" : "No name") });
+      const bits = [r.to ? `${r.account} → ${r.to}` : `${subOf(r.category) || mainOf(r.category) || "No category"} · ${r.account}`];
+      if (r.for === "joint") bits.push("for joint, to settle");
+      if (r.for === "joint settled") bits.push("for joint, settled");
+      if (r.note) bits.push(r.note);
+      main.createDiv({ cls: C("muted"), text: bits.join(" · ") });
+      // A move isn't a gain or a loss, so it has no sign; money in gets a plus.
+      e.createDiv({ cls: [C("num"), ...(r.to ? ["is-move"] : r.amount > 0 ? ["is-in"] : [])], text: r.to ? this.cur(r.amount) : `${r.amount > 0 ? "+" : ""}${this.cur(r.amount)}` });
+      tappable(e, `Edit ${r.what || "entry"}, ${this.cur(r.amount)}`, () => new EntryModal(this.app, this.plugin, r).open());
+    }
+    if (shown.length < rows.length) button(card, `Show ${rows.length - shown.length} more`, { on: () => {
+      this.showAll = true;
+      this.render();
+    } });
+  }
+
+  // ── Bills ─────────────────────────────────────────────────────────────────
+
+  private drawBills(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const live = d.bills.filter((b) => b.active);
+    const top = body.createDiv({ cls: [C("card"), C("hero")] });
+    const month = upcoming(live, today, monthEnd(monthOf(today)));
+    const out = month.filter((u) => u.bill.kind === "bill").reduce((s, u) => s + u.amount, 0);
+    top.createDiv({ cls: C("muted"), text: `Bills still to come in ${monthName(monthOf(today)).split(" ")[0]}` });
+    top.createDiv({ cls: C("hero-figure"), text: this.cur(out) });
+    const bills = live.filter((b) => b.kind === "bill");
+    if (bills.length) top.createDiv({ cls: C("muted"), text: `${this.cur(bills.reduce((s, b) => s + monthly(b), 0))} a month on average · ${this.cur(bills.reduce((s, b) => s + yearly(b), 0))} a year` });
+    const acts = top.createDiv({ cls: C("chips") });
+    button(acts, "Add a bill", { icon: "plus", on: () => new BillModal(this.app, this.plugin, null).open() });
+    button(acts, "Add income", { on: () => new BillModal(this.app, this.plugin, null, "income").open() });
+    button(acts, "Add a transfer", { on: () => new BillModal(this.app, this.plugin, null, "transfer").open() });
+
+    const drafts = d.bills.filter((b) => !b.active && !b.lastPosted);
+    if (drafts.length) {
+      const c = body.createDiv({ cls: C("card") });
+      c.createDiv({ cls: C("card-title"), text: "To confirm" });
+      c.createDiv({ cls: C("muted"), text: "Nothing is posted until you've checked the amount and date." });
+      for (const b of drafts) this.billRow(c, b, d, today);
+    }
+    const cols = body.createDiv({ cls: C("cols") });
+    const soon = upcoming(live, today, addDays(today, 31));
+    const c = cols.createDiv().createDiv({ cls: C("card") });
+    c.createDiv({ cls: C("card-title"), text: "Next 31 days" });
+    if (!soon.length) c.createDiv({ cls: C("muted"), text: "Nothing coming up." });
+    for (const u of soon) {
+      const r = c.createDiv({ cls: C("entry") });
+      const m = r.createDiv({ cls: C("grow") });
+      m.createDiv({ cls: C("entry-what"), text: u.bill.name });
+      m.createDiv({ cls: C("muted"), text: [dayLabel(u.date, today), u.bill.kind === "transfer" ? `to ${u.bill.to}` : u.bill.account, u.bill.varies ? "amount varies" : ""].filter(Boolean).join(" · ") });
+      r.createDiv({ cls: [C("num"), ...(u.bill.kind === "income" ? ["is-in"] : u.bill.kind === "transfer" ? ["is-move"] : [])], text: `${u.bill.kind === "income" ? "+" : ""}${this.cur(u.amount)}` });
+      if (u === soon.find((x) => x.bill === u.bill)) iconButton(r, "skip-forward", `Skip ${u.bill.name} on ${niceDate(u.date)}`, () => void this.plugin.store.skip(u.bill, u.date));
+    }
+    const side = cols.createDiv();
+    for (const [k, title] of [["bill", "Bills"], ["income", "Income"], ["transfer", "Regular transfers"]] as [BillKind, string][]) {
+      const list = live.filter((b) => b.kind === k).sort((a, b) => yearly(b) - yearly(a));
+      if (!list.length) continue;
+      const g = side.createDiv({ cls: C("card") });
+      g.createDiv({ cls: C("card-title"), text: title });
+      for (const b of list) this.billRow(g, b, d, today);
+    }
+    const off = d.bills.filter((b) => !b.active && b.lastPosted);
+    if (off.length) {
+      const det = side.createEl("details", { cls: C("card") });
+      det.createEl("summary", { text: `Stopped (${off.length})` });
+      for (const b of off) this.billRow(det, b, d, today);
+    }
+  }
+  private billRow(parent: HTMLElement, b: Bill, d: Data, today: string): void {
+    const r = parent.createDiv({ cls: C("entry") });
+    const m = r.createDiv({ cls: C("grow") });
+    m.createDiv({ cls: C("entry-what"), text: b.name });
+    const next = b.active ? nextDate(b, today) : null;
+    const bits = [everyLabel(b.every), next ? `next ${niceDate(next, today)}` : b.active ? "ended" : b.lastPosted ? "stopped" : "draft"];
+    if (b.every.unit !== "month" || b.every.n !== 1) bits.push(`${this.cur(monthly(b))} a month`);
+    if (b.forJoint) bits.push("for joint");
+    m.createDiv({ cls: C("muted"), text: bits.join(" · ") });
+    const ch = priceChange(b, d.rows);
+    if (ch) {
+      const up = ch.to > ch.from;
+      m.createDiv({ cls: [C("badge"), ...(up && b.kind === "bill" ? ["is-warn"] : [])], text: `${up ? "↑ up" : "↓ down"} ${this.cur(Math.abs(ch.to - ch.from))} ${ch.date ? `since ${niceDate(ch.date, today)}` : "from the next one"}` });
+    }
+    r.createDiv({ cls: C("num"), text: b.amount ? this.cur(b.amount) : "–" });
+    tappable(r, `Edit ${b.name}`, () => new BillModal(this.app, this.plugin, b).open());
+  }
+
+  // ── Worth ─────────────────────────────────────────────────────────────────
+
+  private drawWorth(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const total = netWorth(d.accounts, d.rows, today);
+    const pts = worthOverTime(d.accounts, d.rows, today);
+    const hero = body.createDiv({ cls: [C("card"), C("hero")] });
+    hero.createDiv({ cls: C("muted"), text: "Net worth" });
+    hero.createDiv({ cls: C("hero-figure"), text: total === null ? "–" : this.cur(total) });
+    if (pts.length > 1) {
+      const diff = pts[pts.length - 1].total - pts[pts.length - 2].total;
+      hero.createDiv({ cls: C("muted"), text: `${diff < 0 ? "↓ down" : "↑ up"} ${this.cur(Math.abs(diff))} since the end of ${monthName(pts[pts.length - 2].month).split(" ")[0]}` });
+      lineChart(hero, pts.map((p, i) => ({ label: i === pts.length - 1 ? "Now" : monthShort(p.month, p.month.endsWith("-01")), value: p.total })), "At each month's end", this.cur, this.short);
+    } else if (total === null) hero.createDiv({ cls: C("muted"), text: "Add an account and what it holds today." });
+
+    const cols = body.createDiv({ cls: C("cols") });
+    const left = cols.createDiv();
+    const acc = left.createDiv({ cls: C("card") });
+    const ah = acc.createDiv({ cls: C("card-head") });
+    ah.createDiv({ cls: C("card-title"), text: "Accounts" });
+    button(ah, "Add", { icon: "plus", label: "Add an account", on: () => new AccountModal(this.app, this.plugin, null).open() });
+    const open = d.accounts.filter((a) => !a.closed);
+    if (!open.length) acc.createDiv({ cls: C("muted"), text: "No accounts yet." });
+    const mine = open.filter((a) => a.owner === "me");
+    const groups = [...new Set([...GROUPS, ...mine.map((a) => a.group)])];
+    for (const g of groups) {
+      const list = mine.filter((a) => a.group === g);
+      if (!list.length) continue;
+      const h = acc.createDiv({ cls: C("day") });
+      h.createSpan({ text: g });
+      const known = list.map((a) => balance(a, d.rows, today)).filter((b): b is number => b !== null);
+      h.createSpan({ cls: C("num"), text: known.length ? this.cur(known.reduce((s, b) => s + b, 0)) : "–" });
+      for (const a of list) this.accountRow(acc, a, d, today);
+    }
+    const rest = open.filter((a) => a.owner !== "me");
+    if (rest.length) {
+      const c = left.createDiv({ cls: C("card") });
+      c.createDiv({ cls: C("card-title"), text: "Not in your net worth" });
+      for (const a of rest) this.accountRow(c, a, d, today);
+      const owed = toSettle(d.rows, d.ix).total;
+      if (owed > 0) c.createDiv({ cls: C("muted"), text: `The joint account owes you ${this.cur(owed)}.` });
+    }
+    const shut = d.accounts.filter((a) => a.closed);
+    if (shut.length) {
+      const det = left.createEl("details", { cls: C("card") });
+      det.createEl("summary", { text: `Closed (${shut.length})` });
+      for (const a of shut) this.accountRow(det, a, d, today);
+    }
+
+    const goals = cols.createDiv().createDiv({ cls: C("card") });
+    const gh = goals.createDiv({ cls: C("card-head") });
+    gh.createDiv({ cls: C("card-title"), text: "Goals" });
+    button(gh, "Add", { icon: "plus", label: "Add a goal", on: () => new GoalModal(this.app, this.plugin, null).open() });
+    if (!d.goals.length) goals.createDiv({ cls: C("muted"), text: "Nothing to save for yet. A goal adds up the accounts it's kept in." });
+    this.drawGoals(goals, d, 0);
+  }
+  private accountRow(parent: HTMLElement, a: Account, d: Data, today: string): void {
+    const r = parent.createDiv({ cls: C("entry") });
+    const m = r.createDiv({ cls: C("grow") });
+    m.createDiv({ cls: C("entry-what"), text: a.name });
+    const b = balance(a, d.rows, today);
+    const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
+    const age = last ? daysBetween(last, today) : 0;
+    m.createDiv({ cls: C("muted"), text: [a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`].filter(Boolean).join(" · ") });
+    r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
+    tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
+  }
+  private drawGoals(parent: HTMLElement, d: Data, extra: number): void {
+    const today = todayISO();
+    const goals = d.goals.filter((g) => g.active);
+    for (const g of goals) {
+      const plain = goalProgress(g, d.rows, d.bills, d.ix, today);
+      const p = extra ? goalProgress(g, d.rows, d.bills, d.ix, today, Math.round(extra / goals.length)) : plain;
+      const c = parent.createDiv({ cls: C("cat") });
+      const h = c.createDiv({ cls: C("row") });
+      h.createDiv({ cls: C("grow"), text: g.name });
+      h.createDiv({ cls: C("num"), text: `${this.cur(p.saved)} of ${this.short(g.target)}` });
+      meter(c, p.percent, `${g.name}: ${Math.round(p.percent)}% saved`, "ok");
+      const when = (m: string | null) => (m ? monthName(m) : "not at this rate");
+      const bits = p.reached ? ["Reached"] : [`${this.cur(p.monthly)} a month goes in`, extra && p.month !== plain.month ? `${when(p.month)} instead of ${when(plain.month)}` : when(p.month)];
+      if (!p.reached && g.by) bits.push(p.onTrack ? `on track for ${monthName(g.by.slice(0, 7))}` : `needs ${this.cur(p.needed ?? 0)} a month for ${monthName(g.by.slice(0, 7))}`);
+      c.createDiv({ cls: C("muted"), text: bits.join(" · ") });
+      tappable(c, `Edit ${g.name}`, () => new GoalModal(this.app, this.plugin, g).open());
+    }
+  }
+
+  // ── Ahead ─────────────────────────────────────────────────────────────────
+
+  private drawAhead(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const a = lookAhead({ today, accounts: d.accounts, ix: d.ix, rows: d.rows, bills: d.bills, cats: d.cats, planned: d.planned, extraSaving: this.extra });
+    const low = a.months.reduce((x, m) => (m.lowest < x.lowest ? m : x), a.months[0]);
+    const hero = body.createDiv({ cls: [C("card"), C("hero")] });
+    hero.createDiv({ cls: C("muted"), text: "Lowest your everyday money gets in the next 12 months" });
+    hero.createDiv({ cls: [C("hero-figure"), ...(low.lowest < 0 ? ["is-over"] : [])], text: this.cur(low.lowest) });
+    hero.createDiv({ cls: C("muted"), text: `${low.lowest < 0 ? "Below zero around" : "Around"} ${niceDate(low.lowestDate, today)}. You have ${this.cur(a.months[0].opening)} now.` });
+    lineChart(hero, [{ label: "Now", value: a.months[0].opening }, ...a.months.map((m) => ({ label: monthShort(m.month, m.month.endsWith("-01")), value: m.closing }))], "Everyday money at each month's end", this.cur, this.short);
+    const basis = { budget: "Everyday spending comes from your budget.", average: "Everyday spending is your average over the last full months.", both: "Everyday spending comes from your budget, and your average where there's no budget.", none: "Everyday spending isn't in this yet: set a budget, or log a full month." }[a.basis];
+    hero.createDiv({ cls: C("muted"), text: basis });
+    if (a.basis === "none") button(hero, "Set a budget", { on: () => new BudgetModal(this.app, this.plugin).open() });
+
+    const cols = body.createDiv({ cls: C("cols") });
+    const left = cols.createDiv();
+    const what = left.createDiv({ cls: C("card") });
+    what.createDiv({ cls: C("card-title"), text: "What if you saved more?" });
+    const chips = what.createDiv({ cls: C("chips") });
+    for (const v of [0, 5000, 10000, 20000, 40000]) chip(chips, v ? `+${this.short(v)}` : "As now", this.extra === v, () => {
+      this.extra = v;
+      this.render();
+    });
+    if (this.extra) what.createDiv({ cls: C("muted"), text: `${this.short(this.extra)} more a month leaves ${this.cur(a.months[11].closing)} after a year${d.goals.length > 1 ? ", shared equally between your goals" : ""}. Nothing is saved.` });
+    this.drawGoals(what, d, this.extra);
+
+    const plan = left.createDiv({ cls: C("card") });
+    const ph = plan.createDiv({ cls: C("card-head") });
+    ph.createDiv({ cls: C("card-title"), text: "Planned costs" });
+    button(ph, "Add", { icon: "plus", label: "Plan a cost", on: () => new PlannedModal(this.app, this.plugin, null, addMonths(monthOf(today), 1)).open() });
+    const planned = d.planned.filter((p) => !p.done).sort((x, y) => x.when.localeCompare(y.when));
+    if (!planned.length) plan.createDiv({ cls: C("muted"), text: "One-offs you know are coming: a service, a holiday, presents." });
+    for (const p of planned) {
+      const r = plan.createDiv({ cls: C("entry") });
+      const m = r.createDiv({ cls: C("grow") });
+      m.createDiv({ cls: C("entry-what"), text: p.what });
+      m.createDiv({ cls: C("muted"), text: [isMonth(p.when) ? monthName(p.when) : niceDate(p.when, today), p.category].filter(Boolean).join(" · ") });
+      r.createDiv({ cls: C("num"), text: this.cur(p.amount) });
+      tappable(r, `Edit ${p.what}`, () => new PlannedModal(this.app, this.plugin, p).open());
+    }
+
+    const list = cols.createDiv().createDiv({ cls: C("card") });
+    list.createDiv({ cls: C("card-title"), text: "Month by month" });
+    for (const m of a.months) {
+      const det = list.createEl("details", { cls: C("ahead") });
+      const sum = det.createEl("summary");
+      const t = sum.createDiv({ cls: C("grow") });
+      t.createDiv({ cls: C("entry-what"), text: monthName(m.month) });
+      const out = m.bills + m.planned + m.everyday + m.moved + m.extra;
+      t.createDiv({ cls: C("muted"), text: `+${this.short(m.income)} · −${this.short(out)}${m.plannedItems.length ? ` · ${m.plannedItems.map((p) => p.what).join(", ")}` : ""}` });
+      sum.createDiv({ cls: [C("num"), ...(m.closing < 0 ? ["is-over"] : [])], text: this.cur(m.closing) });
+      const row = (label: string, v: number, always = false) => {
+        if (!v && !always) return;
+        const r = det.createDiv({ cls: C("row") });
+        r.createDiv({ cls: C("grow"), text: label });
+        r.createDiv({ cls: C("num"), text: this.cur(v) });
+      };
+      row("Start with", m.opening, true);
+      row("Income", m.income);
+      row("Bills", -m.bills);
+      row("Moved to savings and others", -m.moved);
+      for (const p of m.plannedItems) row(p.what, -p.amount);
+      row("Everyday spending", -m.everyday);
+      row("What-if saving", -m.extra);
+      row("End with", m.closing, true);
+      det.createDiv({ cls: [C("muted"), ...(m.lowest < 0 ? ["is-over"] : [])], text: `Lowest: ${this.cur(m.lowest)} around ${niceDate(m.lowestDate, today)}` });
+    }
+  }
+}

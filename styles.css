@@ -1,0 +1,185 @@
+/* ============================================================================
+   Brewin Ledger — stylesheet
+   Obsidian's theme colours only, so it reads in light and dark, and never colour alone: whatever is
+   over, near or up also says so. Phone-first: 44 px targets, 16 px inputs (so iOS doesn't zoom), room
+   for the floating nav bar. Obsidian paints every `button:not(.clickable-icon)` and stretches mobile
+   text inputs, so both are scoped with two classes.
+   ============================================================================ */
+
+.workspace-leaf-content .view-content.brewin-ledger {
+  padding: 12px 16px 32px;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+.brewin-ledger-head, .brewin-ledger-tabs, .brewin-ledger-body, .brewin-ledger-empty { max-width: 1100px; margin-inline: auto; }
+.brewin-ledger-body { display: grid; gap: 10px; }
+.brewin-ledger-cols, .brewin-ledger-cols > div { display: grid; gap: 10px; align-content: start; min-width: 0; }
+
+.brewin-ledger-muted { color: var(--text-muted); font-size: var(--font-ui-small); }
+.brewin-ledger-num { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.brewin-ledger-num.is-in { color: var(--text-success); }
+.brewin-ledger-num.is-move { color: var(--text-muted); }
+.brewin-ledger .is-over, .brewin-ledger-window .is-over { color: var(--text-error); }
+.brewin-ledger-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.brewin-ledger .is-hidden, .brewin-ledger-window .is-hidden { display: none; }
+
+/* ── Header, tabs, controls ────────────────────────────────────────────────── */
+.brewin-ledger-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.brewin-ledger-title { flex: 1; font-size: 1.4em; font-weight: 700; line-height: 1.2; }
+.brewin-ledger .brewin-ledger-btn, .brewin-ledger-window .brewin-ledger-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto; cursor: pointer; }
+.brewin-ledger-btn-icon { display: inline-flex; }
+.brewin-ledger-btn-icon svg { width: 15px; height: 15px; }
+.brewin-ledger-icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+.brewin-ledger-window .brewin-ledger-danger { color: var(--text-error); }
+
+.brewin-ledger-tabs, .brewin-ledger-seg {
+  display: flex; gap: 4px; padding: 3px; border-radius: 8px;
+  background: var(--background-secondary); border: 1px solid var(--background-modifier-border);
+}
+.brewin-ledger-tabs { margin-bottom: 12px; }
+.brewin-ledger .brewin-ledger-tab, .brewin-ledger .brewin-ledger-seg-btn, .brewin-ledger-window .brewin-ledger-seg-btn {
+  flex: 1; height: auto; padding: 6px 10px; border-radius: 6px; border: none; box-shadow: none;
+  background: transparent; color: var(--text-muted); font-weight: 600; cursor: pointer;
+}
+.brewin-ledger .brewin-ledger-tab:hover, .brewin-ledger .brewin-ledger-seg-btn:hover, .brewin-ledger-window .brewin-ledger-seg-btn:hover { color: var(--text-normal); }
+.brewin-ledger .brewin-ledger-tab.is-active, .brewin-ledger .brewin-ledger-seg-btn.is-active, .brewin-ledger-window .brewin-ledger-seg-btn.is-active {
+  background: var(--background-primary); color: var(--text-normal); box-shadow: 0 0 0 1px var(--background-modifier-border);
+}
+.brewin-ledger-nav { display: flex; align-items: center; gap: 6px; }
+.brewin-ledger-nav-title { font-weight: 600; min-width: 9.5em; text-align: center; }
+.brewin-ledger-nav .brewin-ledger-seg { margin-left: auto; }
+
+.brewin-ledger-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.brewin-ledger-chips:empty { display: none; }
+.brewin-ledger .brewin-ledger-chip, .brewin-ledger-window .brewin-ledger-chip {
+  height: auto; padding: 3px 11px; border-radius: 14px; box-shadow: none; cursor: pointer;
+  border: 1px solid var(--background-modifier-border); background: var(--background-primary);
+  color: var(--text-muted); font-size: var(--font-ui-smaller);
+}
+.brewin-ledger .brewin-ledger-chip.is-on, .brewin-ledger-window .brewin-ledger-chip.is-on {
+  background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent);
+}
+
+/* ── Cards and rows ────────────────────────────────────────────────────────── */
+.brewin-ledger-card { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px; display: grid; gap: 6px; align-content: start; min-width: 0; background: var(--background-primary); }
+.brewin-ledger-card-head { display: flex; align-items: center; gap: 8px; }
+.brewin-ledger-card-head > .brewin-ledger-card-title { flex: 1; min-width: 0; }
+.brewin-ledger-card-title { font-weight: 600; }
+.brewin-ledger-attention { border-color: var(--interactive-accent); }
+.brewin-ledger-raw { font-family: var(--font-monospace); overflow-wrap: anywhere; }
+.brewin-ledger-row { display: flex; align-items: center; gap: 8px; }
+.brewin-ledger-hero-figure { font-size: 2em; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.brewin-ledger-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.brewin-ledger-tile { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; align-content: start; min-width: 0; }
+.brewin-ledger-tile-figure { font-size: 1.2em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.brewin-ledger-tap { cursor: pointer; border-radius: 6px; }
+.brewin-ledger-tap:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.brewin-ledger-badge { display: inline-block; justify-self: start; margin-top: 2px; padding: 1px 8px; border-radius: 10px; font-size: var(--font-ui-smaller); border: 1px solid var(--background-modifier-border); color: var(--text-muted); }
+.brewin-ledger-badge.is-warn { border-color: var(--color-orange); color: var(--text-normal); }
+.brewin-ledger-empty { padding: 32px 12px; display: grid; gap: 10px; justify-items: center; text-align: center; }
+
+.brewin-ledger-cat { padding: 6px; margin: 0 -6px; display: grid; gap: 4px; }
+.brewin-ledger-cat.is-on { background: var(--background-modifier-hover); }
+.brewin-ledger-meter { height: 8px; border-radius: 4px; background: var(--background-modifier-border); overflow: hidden; }
+.brewin-ledger-meter-fill { height: 100%; border-radius: 4px; background: var(--interactive-accent); }
+.brewin-ledger-meter-fill.is-near { background: var(--color-orange); }
+.brewin-ledger-meter-fill.is-over { background: var(--color-red); }
+
+.brewin-ledger-week { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 0 2px; border-top: 1px solid var(--background-modifier-border); font-weight: 600; }
+.brewin-ledger-card-head + .brewin-ledger-week { margin-top: 0; border-top: none; }
+.brewin-ledger-day { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.brewin-ledger-entry { display: flex; align-items: center; gap: 10px; padding: 6px; margin: 0 -6px; }
+.brewin-ledger-entry-what { overflow-wrap: anywhere; }
+@media (hover: hover) {
+  .brewin-ledger-cat.brewin-ledger-tap:hover, .brewin-ledger-entry.brewin-ledger-tap:hover { background: var(--background-modifier-hover); }
+}
+
+.brewin-ledger details > summary { cursor: pointer; }
+.brewin-ledger-ahead { border-top: 1px solid var(--background-modifier-border); }
+.brewin-ledger-ahead > summary { display: flex; align-items: center; gap: 10px; padding: 8px 0; list-style: none; }
+.brewin-ledger-ahead > summary::-webkit-details-marker { display: none; }
+.brewin-ledger-ahead > summary::before { content: "▸"; color: var(--text-faint); }
+.brewin-ledger-ahead[open] > summary::before { content: "▾"; }
+.brewin-ledger-ahead > :not(summary) { padding-left: 18px; }
+.brewin-ledger-ahead[open] { padding-bottom: 8px; }
+
+/* ── Chart ─────────────────────────────────────────────────────────────────── */
+.brewin-ledger-chart { margin-top: 6px; min-width: 0; }
+.brewin-ledger-chart svg { display: block; touch-action: pan-y; }
+.brewin-ledger-chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: var(--font-ui-small); color: var(--text-muted); }
+.brewin-ledger-chart-read { color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.brewin-ledger-chart-grid { stroke: var(--background-modifier-border); stroke-width: 1; }
+.brewin-ledger-chart-zero { stroke: var(--text-muted); stroke-width: 1; }
+.brewin-ledger-chart-label { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.brewin-ledger-chart-line { fill: none; stroke: var(--interactive-accent); stroke-width: 2; stroke-linejoin: round; }
+.brewin-ledger-chart-dot { fill: var(--interactive-accent); stroke: var(--background-primary); stroke-width: 2; }
+.brewin-ledger-chart-cross { stroke: var(--text-faint); stroke-width: 1; visibility: hidden; }
+.brewin-ledger-chart-cross.is-on { visibility: visible; }
+
+/* ── Windows ───────────────────────────────────────────────────────────────── */
+.brewin-ledger-window .modal-content { display: grid; gap: 12px; }
+.brewin-ledger-amount { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 2em; font-weight: 700; }
+.brewin-ledger-window .brewin-ledger-amount input[type="text"] { width: 6.5ch; flex: 0 1 auto; height: auto; padding: 4px 8px; font-size: inherit; font-weight: inherit; text-align: center; font-variant-numeric: tabular-nums; }
+.brewin-ledger-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.brewin-ledger-field { display: grid; gap: 3px; min-width: 0; }
+.brewin-ledger-field-label { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.brewin-ledger-window .brewin-ledger-field input, .brewin-ledger-window .brewin-ledger-field select { width: 100%; }
+/* Obsidian puts the calendar button over the start of a date; leave it room. */
+.brewin-ledger-window .brewin-ledger-field input[type="date"] { padding-inline-start: 28px; }
+.brewin-ledger-window .brewin-ledger-field input.is-wrong { border-color: var(--text-error); }
+.brewin-ledger-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.brewin-ledger-check > div { flex: 1; min-width: 0; }
+.brewin-ledger-inline { display: flex; align-items: end; gap: 8px; }
+.brewin-ledger-inline .brewin-ledger-field { flex: 1; }
+.brewin-ledger-list { display: grid; gap: 8px; }
+.brewin-ledger-callout { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--interactive-accent); }
+.brewin-ledger-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
+.brewin-ledger-budget-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto; gap: 6px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-ledger-budget-subs { grid-column: 1 / -2; grid-row: 2; }
+.brewin-ledger-budget-row .brewin-ledger-budget-del { grid-column: -2 / -1; grid-row: 2; }
+.brewin-ledger-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-ledger-setup-row .brewin-ledger-card-title { grid-column: 1 / -1; }
+
+/* ── In a note ─────────────────────────────────────────────────────────────── */
+.brewin-ledger.brewin-ledger-block .brewin-ledger-card-head { flex-wrap: wrap; }
+.brewin-ledger.brewin-ledger-block .brewin-ledger-card-head > .brewin-ledger-grow { flex: 1 1 14em; }
+
+/* ── Wide panes ────────────────────────────────────────────────────────────── */
+@container (min-width: 760px) {
+  .brewin-ledger-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── Phones ────────────────────────────────────────────────────────────────── */
+body.is-phone .brewin-ledger .brewin-ledger-btn,
+body.is-phone .brewin-ledger-window .brewin-ledger-btn,
+body.is-phone .brewin-ledger .brewin-ledger-icon-btn,
+body.is-phone .brewin-ledger-window .brewin-ledger-icon-btn,
+body.is-phone .brewin-ledger .brewin-ledger-chip,
+body.is-phone .brewin-ledger-window .brewin-ledger-chip,
+body.is-phone .brewin-ledger .brewin-ledger-tab,
+body.is-phone .brewin-ledger .brewin-ledger-seg-btn,
+body.is-phone .brewin-ledger-window .brewin-ledger-seg-btn { min-height: 44px; min-width: 44px; }
+body.is-phone .brewin-ledger .brewin-ledger-chip,
+body.is-phone .brewin-ledger-window .brewin-ledger-chip { padding: 0 14px; border-radius: 22px; font-size: var(--font-ui-small); }
+body.is-phone .brewin-ledger-window .brewin-ledger-field input,
+body.is-phone .brewin-ledger-window .brewin-ledger-field select { height: 44px; font-size: 16px; }
+body.is-phone .brewin-ledger-entry, body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-ahead > summary, body.is-phone .brewin-ledger details > summary { min-height: 44px; }
+body.is-phone .brewin-ledger-check { --checkbox-size: 24px; }
+body.is-phone .brewin-ledger-nav-title { min-width: 0; flex: 1; }
+body.is-phone .brewin-ledger-window .brewin-ledger-save { flex: 1 1 100%; order: 9; }
+body.is-phone .brewin-ledger-window .brewin-ledger-when { flex-wrap: nowrap; }
+body.is-phone .brewin-ledger-window .brewin-ledger-when .brewin-ledger-chip { flex: 1 1 auto; padding: 0 8px; }
+body.is-phone .brewin-ledger-budget-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+body.is-phone .brewin-ledger-budget-subs { grid-column: 1 / -1; grid-row: auto; }
+body.is-phone .brewin-ledger-budget-row .brewin-ledger-budget-del { grid-column: 3; grid-row: 1; }
+
+body.is-phone { --brewin-ledger-navbar-room: 0px; }
+body.is-phone.auto-full-screen {
+  --brewin-ledger-navbar-room: max(0px, calc(var(--navbar-height, 0px) - var(--keyboard-height, 0px)));
+}
+body.is-phone.is-floating-nav {
+  --brewin-ledger-navbar-room: max(0px, calc(var(--navbar-bottom-offset, 0px) + var(--navbar-height, 0px) - var(--keyboard-height, 0px)));
+}
+body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
+  padding: 12px 12px calc(var(--brewin-ledger-navbar-room) + max(32px, var(--safe-area-inset-bottom, 0px)));
+}

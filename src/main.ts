@@ -1,0 +1,143 @@
+import { MarkdownRenderChild, Notice, Plugin, WorkspaceLeaf } from "obsidian";
+import { LEDGER_VIEW, LedgerView, TABS, Tab } from "./view";
+import { LedgerSettingTab, LedgerSettings, cleanSettings } from "./settings";
+import { LedgerStore } from "./store";
+import { EntryModal, Prefill } from "./entryModal";
+import { SettleModal } from "./settleModal";
+import { PlannedModal } from "./recordModals";
+import { renderBlock } from "./block";
+import { monthSummary, rangeTotals, toSettle } from "./ledger";
+import { billsToCome } from "./forecast";
+import { Category } from "./table";
+import { toPence } from "./money";
+import { addMonths, monthOf, todayISO } from "./dates";
+
+const STARTER: [string, Category["kind"], string[]][] = [
+  ["Food", "spending", ["Groceries", "Eating out"]],
+  ["Home", "spending", ["Rent", "Energy"]],
+  ["Transport", "spending", []],
+  ["Subscriptions", "spending", []],
+  ["Personal", "spending", []],
+  ["Other", "spending", []],
+  ["Income", "income", ["Salary", "Interest"]],
+];
+
+export default class BrewinLedgerPlugin extends Plugin {
+  settings!: LedgerSettings;
+  store!: LedgerStore;
+
+  /**
+   * Read-only, for notes and other plugins: `app.plugins.plugins["brewin-ledger"].api`. Amounts are
+   * in pence. A note that saves what this returns is saving your figures, so think where it's kept.
+   */
+  readonly api = {
+    version: 1,
+    /** Income, spending and days logged, both dates included. */
+    range: (from: string, to: string): { income: number; spent: number; daysLogged: number; days: number } => {
+      const d = this.store.data();
+      return rangeTotals(from, to, d.rows, d.ix, d.cats);
+    },
+    /** This month: spent, budget, what's left after bills to come, and what the joint account owes you. */
+    month: (): { spent: number; budget: number | null; left: number | null; jointOwes: number } => {
+      const d = this.store.data();
+      const today = todayISO();
+      const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, d.cats);
+      return { spent: s.spent, budget: s.budget, left: s.budget === null ? null : s.budget - s.spent - billsToCome(d.bills, d.ix, today), jointOwes: toSettle(d.rows, d.ix).total };
+    },
+    open: (tab?: Tab): Promise<void> => this.openView(tab),
+    add: (): void => this.quickAdd(),
+  };
+
+  async onload(): Promise<void> {
+    this.settings = cleanSettings(await this.loadData());
+    this.store = new LedgerStore(this.app, () => this.settings);
+    this.registerView(LEDGER_VIEW, (leaf: WorkspaceLeaf) => new LedgerView(leaf, this));
+    this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
+    this.addCommand({ id: "open", name: "Open the Ledger", callback: () => void this.openView() });
+    this.addCommand({ id: "add", name: "Add an entry", callback: () => this.quickAdd() });
+    this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => new SettleModal(this.app, this).open() });
+    this.addCommand({ id: "plan", name: "Plan a cost", callback: () => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open() });
+    this.addCommand({
+      id: "undo",
+      name: "Undo the last change",
+      checkCallback: (checking) => {
+        if (!this.store.undoLabel()) return false;
+        if (!checking) void this.undo();
+        return true;
+      },
+    });
+    // obsidian://brewin-ledger opens quick add; ?tab=bills opens a tab, ?amount=4.50&what=Coffee fills it in.
+    this.registerObsidianProtocolHandler("brewin-ledger", (p) => {
+      const tab = TABS.find(([t]) => t === p.tab)?.[0];
+      this.app.workspace.onLayoutReady(() => {
+        if (tab) return void this.openView(tab);
+        void this.whenReady().then(() => this.quickAdd({ amount: Math.abs(toPence(p.amount ?? "") ?? 0) || undefined, what: p.what }));
+      });
+    });
+    this.registerMarkdownCodeBlockProcessor("brewin-ledger", (src, el, ctx) => {
+      const child = new MarkdownRenderChild(el);
+      ctx.addChild(child);
+      const draw = () => renderBlock(el, this, src);
+      draw();
+      child.register(this.store.onChange(draw));
+    });
+    this.addSettingTab(new LedgerSettingTab(this.app, this));
+
+    this.app.workspace.onLayoutReady(() => {
+      // Listened for only now: before this, Obsidian reports every file in the vault as new.
+      this.registerEvent(this.app.vault.on("create", (f) => void this.store.fileChanged(f)));
+      this.registerEvent(this.app.vault.on("modify", (f) => void this.store.fileChanged(f)));
+      this.registerEvent(this.app.vault.on("delete", (f) => this.store.fileGone(f.path)));
+      this.registerEvent(this.app.vault.on("rename", (f, old) => {
+        this.store.fileGone(old);
+        void this.store.fileChanged(f);
+      }));
+      void this.store.load();
+      // A little later, so what another device posted has had a chance to sync in; then hourly.
+      this.registerInterval(window.setInterval(() => void this.postDue(), 3600000));
+      const first = window.setTimeout(() => void this.postDue(), 20000);
+      this.register(() => window.clearTimeout(first));
+    });
+  }
+
+  private async whenReady(): Promise<void> {
+    if (!this.store.ready) await this.store.load();
+  }
+  async postDue(): Promise<void> {
+    try {
+      const n = await this.store.postDue();
+      if (n) new Notice(`Ledger: ${n} bill${n === 1 ? "" : "s"} or payment${n === 1 ? "" : "s"} posted.`);
+    } catch (e) {
+      console.error("Brewin Ledger: couldn't post what's due", e);
+      new Notice(`Ledger couldn't post what's due: ${(e as Error).message}`);
+    }
+  }
+  quickAdd(pre: Prefill = {}): void {
+    new EntryModal(this.app, this, null, pre).open();
+  }
+  async startLedger(): Promise<void> {
+    await this.store.saveBudget(STARTER.map(([name, kind, subs]) => ({ name, kind, subs, mine: null, joint: null })), "start the ledger");
+    await this.openView("worth");
+  }
+
+  async undo(): Promise<void> {
+    const r = await this.store.undoLast();
+    if (!r) return void new Notice("Nothing to undo.");
+    if (!r.done) new Notice(`Couldn't undo ${r.label}: ${r.skipped.join(", ")}.`);
+    else new Notice(r.skipped.length ? `Undid ${r.label}, but left ${r.skipped.join(", ")}.` : `Undid ${r.label}.`);
+  }
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+    this.store.notify();
+  }
+  async openView(tab?: Tab): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(LEDGER_VIEW)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: LEDGER_VIEW, active: true });
+    }
+    await workspace.revealLeaf(leaf);
+    if (tab && leaf.view instanceof LedgerView) leaf.view.show(tab);
+  }
+}

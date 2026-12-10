@@ -1,0 +1,226 @@
+// What the entries add up to: balances, a month's income and spending (yours, or the joint account's),
+// net worth over time, and what the joint account owes you. Pure.
+//
+// The rules: a transfer between your own accounts is neither income nor spending. Money you pay into
+// the joint account is your spending, under Joint, and what you buy for it isn't (it comes back when
+// you settle up). A credit card purchase counts the day you buy. A refund makes its category smaller.
+
+import { addDays, addMonths, monthEnd, monthOf, monthsBetween } from "./dates";
+import { Category, Row, mainOf, same } from "./table";
+
+export type Owner = "me" | "joint" | "other";
+export const OWNERS: Owner[] = ["me", "joint", "other"];
+export const OWNER_LABEL: Record<Owner, string> = { me: "Mine", joint: "Joint", other: "Someone else's" };
+export const GROUPS = ["Current", "Pot", "Savings", "ISA", "Credit card", "Investment", "Other"];
+
+export interface Account {
+  path: string;
+  name: string;
+  bank: string;
+  group: string;
+  owner: Owner;
+  /** Pence at the opening date; null until it has been set up. */
+  opening: number | null;
+  openingDate: string | null;
+  /** Interest a year, in percent. */
+  rate: number;
+  /** What a typed-value account was worth, oldest first (Premium Bonds, gold). Empty: balance comes from entries. */
+  values: { date: string; amount: number }[];
+  typed: boolean;
+  /** Everyday money: the forecast's balance is these added up. */
+  spendable: boolean;
+  closed: boolean;
+  /** When its balance was last checked against the bank. */
+  checked: string | null;
+}
+
+export const JOINT = "Joint";
+export const ADJUSTMENT = "Adjustment";
+export const TRANSFER = "Transfer";
+export const OTHERS = "Other people";
+export const NO_CATEGORY = "No category";
+
+export type Accounts = Map<string, Account>;
+export const accountIndex = (list: Account[]): Accounts => new Map(list.map((a) => [a.name.trim().toLowerCase(), a]));
+export const findAccount = (ix: Accounts, name: string | null): Account | null => (name ? (ix.get(name.trim().toLowerCase()) ?? null) : null);
+
+/** Whether an account has what it needs to show a balance. */
+export const isSetUp = (a: Account): boolean => (a.typed ? a.values.length > 0 : a.opening !== null && a.openingDate !== null);
+
+/** An account's balance at the end of a day; null before it was set up. */
+export function balance(a: Account, rows: Row[], on: string): number | null {
+  if (a.typed) return [...a.values].reverse().find((v) => v.date <= on)?.amount ?? null;
+  if (a.opening === null || !a.openingDate || a.openingDate > on) return null;
+  let b = a.opening;
+  for (const r of rows) {
+    if (r.date < a.openingDate || r.date > on) continue;
+    if (same(r.account, a.name)) b += r.to ? -r.amount : r.amount;
+    if (r.to && same(r.to, a.name)) b += r.amount;
+  }
+  return b;
+}
+
+/** Your accounts added up; the joint account and other people's money aren't in it. */
+export function netWorth(list: Account[], rows: Row[], on: string): number | null {
+  let sum: number | null = null;
+  for (const a of list) {
+    if (a.owner !== "me") continue;
+    const b = balance(a, rows, on);
+    if (b !== null) sum = (sum ?? 0) + b;
+  }
+  return sum;
+}
+
+export interface WorthPoint {
+  month: string;
+  date: string;
+  total: number;
+}
+/** Net worth at each month end since the first account was set up, then today. */
+export function worthOverTime(list: Account[], rows: Row[], today: string, max = 24): WorthPoint[] {
+  const starts = list.filter((a) => a.owner === "me" && isSetUp(a)).map((a) => (a.typed ? a.values[0].date : a.openingDate!));
+  if (!starts.length) return [];
+  const now = monthOf(today);
+  const first = monthOf(starts.sort()[0]);
+  const back = Math.min(max - 1, Math.max(0, monthsBetween(first, now)));
+  const out: WorthPoint[] = [];
+  for (let i = back; i >= 0; i--) {
+    const month = addMonths(now, -i);
+    const date = i ? monthEnd(month) : today;
+    const total = netWorth(list, rows, date);
+    if (total !== null) out.push({ month, date, total });
+  }
+  return out;
+}
+
+// ── A month ─────────────────────────────────────────────────────────────────
+
+export type Side = "mine" | "joint";
+
+/** What one entry means for your figures, or the joint account's: pence of income, or of spending in a category. */
+export interface Effect {
+  kind: "income" | "spending" | "adjustment" | "none";
+  category: string;
+  amount: number;
+}
+const NONE: Effect = { kind: "none", category: "", amount: 0 };
+
+export function effect(r: Row, side: Side, ix: Accounts, income: Set<string>): Effect {
+  const from = findAccount(ix, r.account)?.owner ?? null;
+  const to = r.to ? (findAccount(ix, r.to)?.owner ?? null) : null;
+  const me: Owner = side === "mine" ? "me" : "joint";
+  if (r.to) {
+    if (from === to || r.for === "settle") return NONE;
+    if (side === "mine") {
+      const label = (o: Owner | null) => (o === "joint" ? JOINT : OTHERS);
+      if (from === "me") return { kind: "spending", category: label(to), amount: r.amount };
+      if (to === "me") return { kind: "spending", category: label(from), amount: -r.amount };
+      return NONE;
+    }
+    if (to === "joint") return { kind: "income", category: from === "me" ? "Paid in by me" : "Paid in by others", amount: r.amount };
+    // Money leaving the joint account that isn't paying you back for something: a smaller pay-in.
+    if (from === "joint") return { kind: "income", category: to === "me" ? "Paid in by me" : "Paid in by others", amount: -r.amount };
+    return NONE;
+  }
+  const forJoint = from === "me" && (r.for === "joint" || r.for === "joint settled");
+  if (side === "mine" ? from !== me || forJoint : from !== me && !forJoint) return NONE;
+  const category = mainOf(r.category) || NO_CATEGORY;
+  if (same(category, ADJUSTMENT)) return { kind: "adjustment", category: ADJUSTMENT, amount: r.amount };
+  if (income.has(category.toLowerCase())) return { kind: "income", category, amount: r.amount };
+  return { kind: "spending", category, amount: -r.amount };
+}
+
+export const incomeNames = (cats: Category[]): Set<string> => new Set(cats.filter((c) => c.kind === "income").map((c) => c.name.toLowerCase()));
+
+export interface CategoryLine {
+  name: string;
+  spent: number;
+  budget: number | null;
+}
+export interface MonthSummary {
+  month: string;
+  income: number;
+  spent: number;
+  /** Differences found by balance checks: shown on their own, in neither figure. */
+  adjusted: number;
+  incomeBy: { name: string; amount: number }[];
+  lines: CategoryLine[];
+  /** The budgets added up; null when none are set. */
+  budget: number | null;
+  /** Days with something logged by hand. */
+  daysLogged: number;
+}
+
+export function monthSummary(month: string, side: Side, rows: Row[], ix: Accounts, cats: Category[]): MonthSummary {
+  const income = incomeNames(cats);
+  const spent = new Map<string, number>();
+  const incomeBy = new Map<string, number>();
+  const s: MonthSummary = { month, income: 0, spent: 0, adjusted: 0, incomeBy: [], lines: [], budget: null, daysLogged: 0 };
+  const add = (m: Map<string, number>, k: string, v: number) => {
+    const key = [...m.keys()].find((x) => same(x, k)) ?? k;
+    m.set(key, (m.get(key) ?? 0) + v);
+  };
+  const days = new Set<string>();
+  for (const r of rows) {
+    if (monthOf(r.date) !== month) continue;
+    const e = effect(r, side, ix, income);
+    if (e.kind === "income") {
+      s.income += e.amount;
+      add(incomeBy, e.category, e.amount);
+    } else if (e.kind === "spending") {
+      s.spent += e.amount;
+      add(spent, e.category, e.amount);
+    } else if (e.kind === "adjustment") s.adjusted += e.amount;
+    if (e.kind !== "none" && !isPosted(r)) days.add(r.date);
+  }
+  s.daysLogged = days.size;
+  s.incomeBy = [...incomeBy].map(([name, amount]) => ({ name, amount }));
+  const budgeted = cats.filter((c) => c.kind === "spending");
+  for (const c of budgeted) {
+    const key = [...spent.keys()].find((k) => same(k, c.name));
+    const b = side === "mine" ? c.mine : c.joint;
+    if (b !== null) s.budget = (s.budget ?? 0) + b;
+    if (key !== undefined || b !== null) s.lines.push({ name: c.name, spent: key === undefined ? 0 : spent.get(key)!, budget: b });
+    if (key !== undefined) spent.delete(key);
+  }
+  for (const [name, v] of spent) s.lines.push({ name, spent: v, budget: null });
+  s.lines.sort((a, b) => b.spent - a.spent || (b.budget ?? 0) - (a.budget ?? 0) || a.name.localeCompare(b.name));
+  return s;
+}
+
+/** Posted by a bill rather than typed. */
+export const isPosted = (r: { id: string }): boolean => r.id.startsWith("bill-");
+
+/** Income and spending for any run of days, for the reviews. */
+export function rangeTotals(from: string, to: string, rows: Row[], ix: Accounts, cats: Category[]): { income: number; spent: number; daysLogged: number; days: number } {
+  const income = incomeNames(cats);
+  const out = { income: 0, spent: 0, daysLogged: 0, days: 0 };
+  const days = new Set<string>();
+  for (const r of rows) {
+    if (r.date < from || r.date > to) continue;
+    const e = effect(r, "mine", ix, income);
+    if (e.kind === "income") out.income += e.amount;
+    if (e.kind === "spending") out.spent += e.amount;
+    if (!isPosted(r)) days.add(r.date);
+  }
+  for (let d = from; d <= to; d = addDays(d, 1)) out.days++;
+  out.daysLogged = days.size;
+  return out;
+}
+
+// ── Joint: what it owes you ─────────────────────────────────────────────────
+
+/** What you bought for the joint account on your own cards and haven't been paid back for. */
+export function toSettle(rows: Row[], ix: Accounts): { rows: Row[]; total: number } {
+  const open = rows.filter((r) => !r.to && r.for === "joint" && findAccount(ix, r.account)?.owner === "me").sort((a, b) => a.date.localeCompare(b.date));
+  return { rows: open, total: open.reduce((s, r) => s - r.amount, 0) };
+}
+
+// ── What's wrong ────────────────────────────────────────────────────────────
+
+/** Entries the figures can't place: an account with no note. */
+export function unknownAccounts(rows: Row[], ix: Accounts): { row: Row; name: string }[] {
+  const out: { row: Row; name: string }[] = [];
+  for (const row of rows) for (const name of [row.account, row.to]) if (name && !findAccount(ix, name)) out.push({ row, name });
+  return out;
+}
