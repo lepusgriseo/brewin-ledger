@@ -3,8 +3,8 @@
 
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNER_LABEL, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
-import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, priceChange, upcoming, yearly } from "./bills";
+import { Account, CategoryLine, GROUPS, OWNER_LABEL, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
+import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, posting, priceChange, upcoming, yearly } from "./bills";
 import { billsToCome, lookAhead } from "./forecast";
 import { goalProgress } from "./goals";
 import { Row, mainOf, same, subOf } from "./table";
@@ -23,6 +23,10 @@ import { weeklyDue } from "./weekly";
 import { splitBase } from "./split";
 import { TagTotal, tagTotals } from "./tags";
 import { TagBudgetModal } from "./tagModal";
+import { headingOver } from "./pace";
+import { byPot, setAsides } from "./setaside";
+import { readRule, split } from "./needs";
+import { MonthBudgetModal } from "./monthBudgetModal";
 import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
@@ -258,19 +262,26 @@ export class LedgerView extends ItemView {
     const cats = left.createDiv({ cls: C("card") });
     const ch = cats.createDiv({ cls: C("card-head") });
     ch.createDiv({ cls: C("card-title"), text: "Where it went" });
+    button(ch, "This month", { icon: "calendar-range", label: `A different budget for ${monthName(this.month)} only`, on: () => new MonthBudgetModal(this.app, this.plugin, this.month).open() });
     button(ch, "Budget", { icon: "sliders-horizontal", on: () => new BudgetModal(this.app, this.plugin).open() });
     if (!s.lines.length) cats.createDiv({ cls: C("muted"), text: "Nothing spent yet." });
     const top = Math.max(1, ...s.lines.map((l) => l.spent));
+    const pace = this.month === monthOf(today) ? headingOver(today, this.side, d.rows, d.ix, this.plugin.store.catsAt(this.month), d.bills) : [];
     for (const l of s.lines) {
       const r = cats.createDiv({ cls: [C("cat"), ...(this.only && same(this.only, l.name) ? ["is-on"] : [])] });
       const over = l.budget !== null && l.spent > l.budget;
-      const near = l.budget !== null && !over && l.spent > l.budget * 0.85;
+      const p = pace.find((x) => same(x.category, l.name));
+      const near = l.budget !== null && !over && (l.spent > l.budget * 0.85 || !!p);
       const h = r.createDiv({ cls: C("row") });
       h.createDiv({ cls: C("grow"), text: l.name });
       const words = l.budget === null ? this.cur(l.spent) : `${this.cur(l.spent)} of ${this.short(l.budget)}`;
       h.createDiv({ cls: C("num"), text: words });
       meter(r, l.budget === null ? (l.spent / top) * 100 : l.budget ? (l.spent / l.budget) * 100 : 100, l.name, over ? "over" : near ? "near" : "ok");
-      const left2 = l.budget === null ? "no budget" : over ? `${this.cur(l.spent - l.budget)} over` : `${this.cur(l.budget - l.spent)} left`;
+      const k = this.plugin.store.carriedAt(this.month).get(l.name.toLowerCase())?.[this.side] ?? 0;
+      const carriedWords = k > 0 ? `${this.cur(k)} carried in` : k < 0 ? `${this.cur(-k)} overspent last month taken off` : "";
+      const onlyNow = d.other.some((o) => o.only && o.month === this.month && same(o.category, l.name));
+      const paceWords = p ? `heading over: about ${this.short(p.projected)} by the month end, over from ${niceDate(p.overOn, today)}` : "";
+      const left2 = [l.budget === null ? "no budget" : over ? `${this.cur(l.spent - l.budget)} over` : `${this.cur(l.budget - l.spent)} left`, paceWords, carriedWords, onlyNow ? "this month only" : ""].filter(Boolean).join(" · ");
       r.createDiv({ cls: C("muted"), text: left2 });
       tappable(r, `${l.name}: ${words}, ${left2}. Show its entries`, () => {
         this.only = this.only && same(this.only, l.name) ? null : l.name;
@@ -278,8 +289,48 @@ export class LedgerView extends ItemView {
       });
     }
 
+    this.drawSplit(left, d, s.income, s.lines);
     this.drawTags(left, d);
     this.drawEntries(cols.createDiv(), d, s.daysLogged);
+  }
+
+  /** Needs, wants and what's kept, against the shares aimed for (50/30/20 unless changed). */
+  private drawSplit(parent: HTMLElement, d: Data, income: number, lines: CategoryLine[]): void {
+    if (!lines.some((l) => l.spent > 0) && income <= 0) return;
+    const aim = readRule(this.plugin.settings.split) ?? [50, 30, 20];
+    // This month: pay that's still to come counts too, so the shares mean something before payday.
+    const today = todayISO();
+    let toCome = 0;
+    if (this.month === monthOf(today)) {
+      const inc = incomeNames(d.cats);
+      for (const u of upcoming(d.bills.filter((b) => b.kind === "income"), today, monthEnd(this.month))) {
+        if (u.date <= today) continue;
+        const e = effect({ ...posting(u.bill, u.date), path: "", line: -1, raw: "" }, this.side, d.ix, inc);
+        if (e.kind === "income") toCome += e.amount;
+      }
+    }
+    const sp = split(income + toCome, lines, d.needs);
+    const card = parent.createDiv({ cls: C("card") });
+    const head = card.createDiv({ cls: C("card-head") });
+    head.createDiv({ cls: C("card-title"), text: "Needs, wants, kept" });
+    button(head, "Sort", { icon: "list-checks", label: "Sort categories into needs and wants", on: () => new BudgetModal(this.app, this.plugin).open() });
+    if (!sp.pct) return void card.createDiv({ cls: C("muted"), text: "Nothing has come in this month yet, so there's nothing to set it against." });
+    const line = (name: string, amount: number, pct: number, target: number | null, most: boolean) => {
+      const r = card.createDiv({ cls: C("cat") });
+      const h = r.createDiv({ cls: C("row") });
+      h.createDiv({ cls: C("grow"), text: name });
+      h.createDiv({ cls: C("num"), text: `${this.cur(amount)} · ${pct}%` });
+      const off = target !== null && (most ? pct > target : pct < target);
+      meter(r, target === null ? pct : (pct / Math.max(1, target)) * 100, name, off ? "over" : "ok");
+      const words = target === null ? "" : most ? (off ? `${pct - target} points over the ${target}% aimed for` : `within the ${target}% aimed for`) : off ? `${target - pct} points short of the ${target}% aimed for` : `at least the ${target}% aimed for`;
+      if (words) r.createDiv({ cls: C("muted"), text: words });
+      r.setAttr("aria-label", `${name}: ${this.cur(amount)}, ${pct}% of what came in. ${words}`);
+    };
+    line("Needs", sp.needs, sp.pct.needs, aim[0], true);
+    line("Wants", sp.wants, sp.pct.wants, aim[1], true);
+    if (sp.unsorted > 0) line(`Not sorted: ${sp.unsortedNames.slice(0, 3).join(", ")}${sp.unsortedNames.length > 3 ? "…" : ""}`, sp.unsorted, sp.pct.unsorted, null, true);
+    line(this.month === monthOf(today) ? "Kept so far (savings rate)" : "Kept (savings rate)", sp.kept, sp.pct.kept, aim[2], false);
+    card.createDiv({ cls: C("muted"), text: toCome ? `Shares of the ${this.cur(income + toCome)} coming in this month, ${this.cur(toCome)} of it still to come.` : `Shares of the ${this.cur(income)} that came in this month.` });
   }
 
   /** What each tag adds up to, across categories and months, against its budget. */
@@ -394,6 +445,40 @@ export class LedgerView extends ItemView {
 
   // ── Bills ─────────────────────────────────────────────────────────────────
 
+  /** Bills that come round less often than monthly: what to put by, and whether their pots hold it. */
+  private drawSetAside(body: HTMLElement, d: Data, today: string): void {
+    const all = setAsides(d.bills, today);
+    if (!all.length) return;
+    const card = body.createDiv({ cls: C("card") });
+    const head = card.createDiv({ cls: C("card-head") });
+    head.createDiv({ cls: C("card-title"), text: "Set aside" });
+    head.createDiv({ cls: C("num"), text: `${this.cur(all.reduce((t, s) => t + s.perMonth, 0))} a month` });
+    card.createDiv({ cls: C("muted"), text: "Bills that come less often than monthly. Put this much by each month and it's there on the day." });
+    for (const g of byPot(all)) {
+      const box = card.createDiv({ cls: C("aside-pot") });
+      const a = g.pot ? findAccount(d.ix, g.pot) : null;
+      const h = box.createDiv({ cls: C("row") });
+      h.createDiv({ cls: [C("entry-what"), C("grow")], text: a ? potLabel(a) : g.pot || "Not kept anywhere yet" });
+      if (g.pot) {
+        const held = a ? balance(a, d.rows, today) : null;
+        if (held === null) h.createDiv({ cls: C("muted"), text: a ? "no balance yet" : "no such account" });
+        else {
+          const short = g.shouldHave - held;
+          h.createDiv({ cls: [C("num"), ...(short > 0 ? ["is-short"] : [])], text: short > 0 ? `${this.cur(short)} short` : "enough" });
+          box.createDiv({ cls: C("muted"), text: `Holds ${this.cur(held)}; should have ${this.cur(g.shouldHave)} by now${short > 0 ? "" : ` (${this.cur(-short)} spare)`}.` });
+        }
+      } else box.createDiv({ cls: C("muted"), text: "Open a bill and pick where its money is put by." });
+      for (const s of g.items) {
+        const r = box.createDiv({ cls: C("entry") });
+        const m = r.createDiv({ cls: C("grow") });
+        m.createDiv({ text: s.bill.name });
+        m.createDiv({ cls: C("muted"), text: `${this.cur(s.bill.amount)} on ${niceDate(s.next, today)} · ${this.cur(s.shouldHave)} by now` });
+        r.createDiv({ cls: C("num"), text: `${this.cur(s.perMonth)}/mo` });
+        tappable(r, `${s.bill.name}: ${this.cur(s.perMonth)} a month, ${this.cur(s.shouldHave)} by now. Open it`, () => new BillModal(this.app, this.plugin, s.bill).open());
+      }
+    }
+  }
+
   private drawBills(body: HTMLElement, d: Data): void {
     const today = todayISO();
     const live = d.bills.filter((b) => b.active);
@@ -416,6 +501,7 @@ export class LedgerView extends ItemView {
       c.createDiv({ cls: C("muted"), text: "Nothing is posted until you've checked the amount and date." });
       for (const b of drafts) this.billRow(c, b, d, today);
     }
+    this.drawSetAside(body, d, today);
     const cols = body.createDiv({ cls: C("cols") });
     const soon = upcoming(live, today, addDays(today, 31));
     const c = cols.createDiv().createDiv({ cls: C("card") });

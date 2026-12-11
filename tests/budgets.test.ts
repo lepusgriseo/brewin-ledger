@@ -49,8 +49,12 @@ test("one month only, and the main table is still read first", () => {
   assert.deepEqual(readBudget(t), cats(30000));
   assert.equal(budgetAt("2026-12", cats(30000), readOther(t))[0].mine, 60000);
   assert.equal(budgetAt("2027-01", cats(30000), readOther(t))[0].mine, 30000);
-  t = setMonth(t, "2026-12", "Food", null, null);
+  t = setMonth(t, "2026-12", "Food", null, null, true);
   assert.equal(readOther(t).length, 0);
+  // No budget at all for one month is a choice of its own.
+  t = setMonth(t, "2026-12", "Food", null, null);
+  assert.equal(budgetAt("2026-12", cats(30000), readOther(t))[0].mine, null);
+  t = setMonth(t, "2026-12", "Food", null, null, true);
   // With the main table gone by hand, writing it puts it back above the other months.
   const bare = t.replace(/\| Category[\s\S]*?\n\n/, "");
   assert.deepEqual(readBudget(writeBudget(setMonth(bare, "2026-12", "Food", 1000, null), cats(30000))), cats(30000));

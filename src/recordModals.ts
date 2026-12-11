@@ -12,6 +12,9 @@ import { isISO, niceDate, todayISO } from "./dates";
 import { LedgerStore } from "./store";
 import { EntryModal } from "./entryModal";
 import { CsvModal, checkable } from "./csvModal";
+import { CARRY_WORDS, CarryMode } from "./carry";
+import { needsSettingAside } from "./setaside";
+import { NeedKind } from "./needs";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, potLabel, readMoney, segments, selectField, sure, tappable, textField } from "./ui";
 
 /** What you owe on a card is typed as a plain figure and kept as a minus. */
@@ -282,6 +285,11 @@ export class BillModal extends LedgerModal {
     const category = this.kind === "transfer" ? null : selectField(form, "Category", categoryOptions(d.cats, this.kind === "income" ? "income" : "spending", d.rows.map((r) => r.category)), b?.kind === this.kind ? b.category : "");
     const weekend = selectField(form, "If on a weekend", [["", "No change"], ["before", "Friday before"], ["after", "Monday after"]], b?.weekend ?? "");
     const ends = textField(form, "Ends (optional)", b?.ends ?? "", { type: "date" });
+    // A bill that comes round less often than every two months: where its money is put by.
+    const aside = this.kind === "bill" ? selectField(form, "Set aside in", [["", "Nowhere"], ...accountOptions(d.accounts.filter((a) => a.owner !== "other"), b?.setAside ?? "")], b?.setAside ?? "") : null;
+    const showAside = () => aside?.parentElement?.toggleClass("is-hidden", !needsSettingAside({ kind: "bill", active: true, every: parseEvery(every.value)! }));
+    every.addEventListener("change", showAside);
+    showAside();
     const varies = checkField(el, "The amount varies", b?.varies ?? false, "Each posting asks you to check it.");
     const joint = this.kind === "bill" && d.accounts.some((a) => a.owner === "joint") ? checkField(el, "For joint", b?.forJoint ?? false, "Paid from your account, and the joint account pays you back.") : null;
     const on = b && (b.active || b.lastPosted) ? checkField(el, "Active", b.active, "Off: nothing is posted, and it isn't in the months ahead.") : null;
@@ -314,6 +322,7 @@ export class BillModal extends LedgerModal {
             path: b?.path ?? "", name: name.value.trim(), kind: this.kind, amount: Math.abs(a), every: parseEvery(every.value)!, starts: begin,
             ends: isISO(ends.value) ? ends.value : null, weekend: weekend.value as Bill["weekend"], account: account.value, to: to?.value || null, category: category?.value ?? "",
             forJoint: joint?.checked ?? false, varies: varies.checked, active, key: b?.key ?? slug(name.value), details: b?.details ?? null,
+            setAside: aside && !aside.parentElement?.hasClass("is-hidden") ? aside.value || null : null,
             // New, moved or started again: nothing from before today is posted.
             lastPosted: moved || (active && !b?.active) ? LedgerStore.freshStart(today) : (b?.lastPosted ?? null),
           };
@@ -419,6 +428,9 @@ export class BudgetModal extends LedgerModal {
     // What each was called when the window opened, so a new name can be carried into entries, bills and plans.
     const was = new Map<Category, string>(cats.map((c) => [c, c.name]));
     const hasJoint = d.accounts.some((a) => a.owner === "joint");
+    // How each carries over, kept by the category (not its name) so a rename takes it along.
+    const carry = new Map<Category, CarryMode | null>(cats.map((c) => [c, d.carry.find((r) => same(r.category, c.name))?.mode ?? null]));
+    const need = new Map<Category, NeedKind | null>(cats.map((c) => [c, d.needs.find((r) => same(r.category, c.name))?.is ?? null]));
     const el = this.contentEl;
     el.createDiv({ cls: C("muted"), text: "What each category may take a month, bills included. Leave it empty for no budget. A change counts from this month: earlier months keep what they had." });
     const total = el.createDiv({ cls: C("card-title") });
@@ -447,6 +459,13 @@ export class BudgetModal extends LedgerModal {
               sum();
             });
           }
+          const co = selectField(row, "Carries over", [["", "No"], ...(Object.entries(CARRY_WORDS) as [CarryMode, string][])], carry.get(c) ?? "");
+          co.parentElement?.addClass(C("budget-carry"));
+          row.addClass("has-carry");
+          co.addEventListener("change", () => carry.set(c, (co.value || null) as CarryMode | null));
+          const nw = selectField(row, "Need or want", [["", "Not sorted"], ["need", "Need"], ["want", "Want"]], need.get(c) ?? "");
+          nw.parentElement?.addClass(C("budget-need"));
+          nw.addEventListener("change", () => need.set(c, (nw.value || null) as NeedKind | null));
         }
         const subs = textField(row, "Subcategories, with commas", c.subs.join(", "), { cls: C("budget-subs") });
         subs.addEventListener("change", () => (c.subs = subs.value.split(",").map((s) => s.trim()).filter(Boolean)));
@@ -473,7 +492,9 @@ export class BudgetModal extends LedgerModal {
         const twice = named.find((c, i) => named.findIndex((x) => same(x.name, c.name)) !== i);
         if (twice) return void new Notice(`${twice.name} is there twice.`), false;
         const renames = named.filter((c) => was.has(c) && !same(was.get(c)!, c.name) && !named.some((x) => same(x.name, was.get(c)!))).map((c): [string, string] => [was.get(c)!, c.name]);
-        await store.saveBudget(named, "edit the budget", renames);
+        const carried = [...carry].filter(([c]) => was.has(c) || c.name).map(([c, mode]) => ({ category: c.name || (was.get(c) ?? ""), was: was.get(c), mode: named.includes(c) && c.kind === "spending" ? mode : null }));
+        const needs = [...need].filter(([c]) => was.has(c) || c.name).map(([c, is]) => ({ category: c.name || (was.get(c) ?? ""), was: was.get(c), is: named.includes(c) && c.kind === "spending" ? is : null }));
+        await store.saveBudget(named, "edit the budget", renames, carried, needs);
         const n = await store.renameCategories(renames);
         if (n) new Notice(`The new name is in ${n} entr${n === 1 ? "y, bill or plan" : "ies, bills and plans"} too.`);
         return true;

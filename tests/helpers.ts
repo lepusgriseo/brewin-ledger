@@ -27,5 +27,5 @@ export const row = (date: string, amount: number, o: Partial<Entry> = {}): Row =
 };
 export const bill = (name: string, o: Partial<Bill> = {}): Bill => ({
   path: `B/${name}.md`, name, kind: "bill", amount: 1000, every: { n: 1, unit: "month" }, starts: "2026-01-15", ends: null, weekend: "",
-  account: "Main", to: null, category: "Subscriptions", forJoint: false, varies: false, active: true, lastPosted: null, key: name.toLowerCase(), details: null, ...o,
+  account: "Main", to: null, category: "Subscriptions", forJoint: false, varies: false, active: true, lastPosted: null, key: name.toLowerCase(), details: null, setAside: null, ...o,
 });

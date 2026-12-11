@@ -1,4 +1,5 @@
 import { App, Platform, PluginSettingTab, SettingDefinition, SettingDefinitionItem } from "obsidian";
+import { readRule } from "./needs";
 import { group, note, settingRow } from "./settingDefs";
 import { BudgetModal } from "./recordModals";
 import { NewCodeModal, NewPasswordModal, TurnOffModal, TurnOnModal } from "./lockModals";
@@ -18,8 +19,10 @@ export interface LedgerSettings {
   weeklyDone: string;
   /** A Brewin Habits habit ticked when something is logged by hand today. Empty: none. Only ever yes or no. */
   habit: string;
+  /** Needs / wants / kept, as shares of what comes in. */
+  split: string;
 }
-export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "", habit: "" };
+export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "", habit: "", split: "50/30/20" };
 const LOCK_AFTER = [1, 5, 15, 30, 60];
 
 export function cleanSettings(raw: unknown): LedgerSettings {
@@ -32,6 +35,7 @@ export function cleanSettings(raw: unknown): LedgerSettings {
     postBills: typeof r.postBills === "boolean" ? r.postBills : D.postBills,
     lockAfter: LOCK_AFTER.includes(r.lockAfter as number) ? (r.lockAfter as number) : D.lockAfter,
     habit: typeof r.habit === "string" ? r.habit.trim() : D.habit,
+    split: typeof r.split === "string" && readRule(r.split) ? r.split.trim() : D.split,
     weeklyDone: typeof r.weeklyDone === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.weeklyDone) ? r.weeklyDone : D.weeklyDone,
   };
 }
@@ -91,6 +95,7 @@ export class LedgerSettingTab extends PluginSettingTab {
             }),
           ),
         ),
+        this.text("Needs, wants, kept", "The shares of what comes in to aim for, such as 50/30/20.", () => s.split, (v) => (s.split = readRule(v) ? v.trim() : DEFAULT_SETTINGS.split), "50/30/20"),
         settingRow("Tick a habit", "A Brewin Habits habit ticked when you log something today, a day with nothing spent included. It's told yes or no, never an amount.", (row) =>
           row.addDropdown((dd) => {
             dd.addOption("", "None");

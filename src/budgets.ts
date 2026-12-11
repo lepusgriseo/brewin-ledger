@@ -102,9 +102,9 @@ export function keepPast(text: string, before: Category[], after: Category[], mo
   return addRows(t, rows);
 }
 
-/** Sets, or with both null removes, a category's budget for one month only. */
-export function setMonth(text: string, month: string, category: string, mine: number | null, joint: number | null): string {
+/** Sets a category's budget for one month only; `back` takes the month back to the usual budget. */
+export function setMonth(text: string, month: string, category: string, mine: number | null, joint: number | null, back = false): string {
   const at = readOther(text).find((o) => o.only && o.month === month && same(o.category, category));
-  if (at) return replaceLine(text, at, mine === null && joint === null ? null : lineOf({ ...at, mine, joint }));
-  return mine === null && joint === null ? text : addRows(text, [{ month, only: true, category, mine, joint }]);
+  if (at) return replaceLine(text, at, back ? null : lineOf({ ...at, mine, joint }));
+  return back ? text : addRows(text, [{ month, only: true, category, mine, joint }]);
 }

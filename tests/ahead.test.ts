@@ -83,7 +83,7 @@ test("account, bill and goal notes read back as they were written", () => {
   assert.deepEqual(accountFrom(a.path, a.name, accountFm(a)), a);
   const g = acc("Gold", { typed: true, opening: null, openingDate: null, values: [{ date: "2026-12-01", amount: 590400 }], spendable: false, group: "Investment" });
   assert.deepEqual(accountFrom(g.path, g.name, accountFm(g)), g);
-  const b = bill("Music", { weekend: "after", varies: true, forJoint: true, lastPosted: "2026-12-15", details: "[[Music Subscription]]" });
+  const b = bill("Music", { weekend: "after", varies: true, forJoint: true, lastPosted: "2026-12-15", details: "[[Music Subscription]]", setAside: "Bills pot" });
   assert.deepEqual(billFrom(b.path, b.name, billFm(b)).bill, b);
   assert.equal(billFrom("p", "X", { every: "month", starts: "2026-12-01", account: "Main" }).why, "no amount");
   assert.deepEqual(goalFrom("p", "G", { target: 3000, by: "2027-06", accounts: ["[[A/Saver|S]]"] }).goal?.accounts, ["Saver"]);

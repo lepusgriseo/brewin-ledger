@@ -97,6 +97,7 @@ export function billFrom(path: string, name: string, fm: FM): { bill: Bill | nul
       lastPosted: iso(fm["last posted"]),
       key: plain(fm.key) || slug(name),
       details: typeof fm.details === "string" && fm.details.trim() ? fm.details.trim() : null,
+      setAside: plain(fm["set aside"]) || null,
     },
   };
 }
@@ -118,6 +119,7 @@ export function billFm(b: Omit<Bill, "path" | "name">): FM {
     "last posted": b.lastPosted,
     key: b.key,
     details: b.details,
+    "set aside": b.setAside ? link(b.setAside) : null,
   };
 }
 

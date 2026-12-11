@@ -38,6 +38,8 @@ export interface Bill {
   key: string;
   /** A subscription's own note. */
   details: string | null;
+  /** The pot (or account) money is put by in for it. */
+  setAside?: string | null;
 }
 
 /** "month", "3 months", "2 weeks", "year", "monthly"; null when it isn't a rhythm. */

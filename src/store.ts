@@ -14,9 +14,11 @@ import { Codec, createKey, isDamaged, isEncrypted, openKey, readKeyNote, relock,
 import { Sealed, place, placeMove, readSealed, sealedText, usualAccount } from "./sealed";
 import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
-import { OtherBudget, budgetAt, keepPast, readOther } from "./budgets";
+import { OtherBudget, budgetAt, keepPast, readOther, setMonth } from "./budgets";
 import { BackupReport, TarFile, checkBackup } from "./backupCheck";
 import { TagBudget, readTagBudgets, setTagBudget } from "./tags";
+import { NeedKind, NeedRule, readNeeds, setNeeds } from "./needs";
+import { Carried, CarryMode, CarryRule, carriedInto, readCarry, setCarry, withCarried } from "./carry";
 import { UndoStack, stepLabel, undoAction } from "./undo";
 import { ReceiptFiles } from "./receiptFiles";
 import { Attach, extOf, isCoded, isMatching } from "./receipts";
@@ -38,6 +40,10 @@ export interface Data {
   other: OtherBudget[];
   /** Budgets for tags, such as a trip. */
   tagBudgets: TagBudget[];
+  /** Categories whose budget carries into the next month. */
+  carry: CarryRule[];
+  /** Which categories are needs, and which wants. */
+  needs: NeedRule[];
   planned: Planned[];
   payees: Payee[];
   /** Lines and notes that couldn't be read, or name an account with no note. */
@@ -510,6 +516,8 @@ export class LedgerStore {
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
     let tagBudgets: TagBudget[] = [];
+    let carry: CarryRule[] = [];
+    let needs: NeedRule[] = [];
     let planned: Planned[] = [];
     let rows: Row[] = [];
     for (const [path, text] of [...this.texts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -522,6 +530,8 @@ export class LedgerStore {
         cats = readBudget(text);
         other = readOther(text);
         tagBudgets = readTagBudgets(text);
+        carry = readCarry(text);
+        needs = readNeeds(text);
       }
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
@@ -556,7 +566,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, carry, needs, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -875,13 +885,32 @@ export class LedgerStore {
     this.notify();
   }
   /** The categories with the budgets they had in that month. */
-  catsAt = (month: string): Category[] => budgetAt(month, this.data().cats, this.data().other);
-  /** Saves the categories. Earlier months keep the budgets they had. */
-  async saveBudget(cats: Category[], label = "edit the budget", renames: [string, string][] = []): Promise<void> {
+  catsAt = (month: string): Category[] => withCarried(this.plainCatsAt(month), this.carriedAt(month));
+  /** The month's budgets as set, without anything carried in. */
+  plainCatsAt = (month: string): Category[] => budgetAt(month, this.data().cats, this.data().other);
+  private carryMemo: { of: Data; months: Map<string, Map<string, Carried>> } | null = null;
+  /** What each carrying category brings into the month, by lower-case name. */
+  carriedAt(month: string): Map<string, Carried> {
+    const d = this.data();
+    if (this.carryMemo?.of !== d) this.carryMemo = { of: d, months: new Map() };
+    let m = this.carryMemo.months.get(month);
+    if (!m) {
+      m = carriedInto(month, d.carry, d.rows, d.ix, this.plainCatsAt);
+      this.carryMemo.months.set(month, m);
+    }
+    return m;
+  }
+  /** Budgets for one month only; `back`: that category goes back to the usual budget that month. */
+  async saveMonthBudget(month: string, changes: { category: string; mine: number | null; joint: number | null; back: boolean }[]): Promise<void> {
+    await this.edit(this.budgetPath, `the budget for ${month}`, (t) => changes.reduce((x, c) => setMonth(x, month, c.category, c.mine, c.joint, c.back), t), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
+    this.notify();
+  }
+  /** Saves the categories. Earlier months keep the budgets they had. `carry`: how each one carries over. */
+  async saveBudget(cats: Category[], label = "edit the budget", renames: [string, string][] = [], carry: { category: string; mode: CarryMode | null; was?: string }[] = [], needs: { category: string; is: NeedKind | null; was?: string }[] = []): Promise<void> {
     const before = this.data().cats;
     const first = this.data().rows.reduce<string | null>((m, r) => (!m || r.date < m ? r.date : m), null);
     const month = monthOf(todayISO());
-    await this.edit(this.budgetPath, label, (t) => writeBudget(keepPast(t, before, cats, month, first && monthOf(first), renames), cats), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
+    await this.edit(this.budgetPath, label, (t) => setNeeds(setCarry(writeBudget(keepPast(t, before, cats, month, first && monthOf(first), renames), cats), carry, month), needs), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
     this.notify();
   }
   /** Main categories renamed: past entries, bills and planned costs follow, as one step to undo. */

@@ -141,6 +141,13 @@
 .brewin-ledger-budget-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto; gap: 6px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
 .brewin-ledger-budget-subs { grid-column: 1 / -2; grid-row: 2; }
 .brewin-ledger-budget-row .brewin-ledger-budget-del { grid-column: -2 / -1; grid-row: 2; }
+.brewin-ledger-aside-pot { padding: 8px 0; border-top: 1px solid var(--background-modifier-border); }
+.brewin-ledger-aside-pot:first-of-type { border-top: none; }
+.brewin-ledger-month-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-ledger-month-row > .brewin-ledger-card-title { grid-column: 1 / -1; }
+.brewin-ledger-budget-row > .brewin-ledger-budget-carry { grid-column: 1 / 2; grid-row: 2; }
+.brewin-ledger-budget-row > .brewin-ledger-budget-need { grid-column: 2 / 3; grid-row: 2; }
+.brewin-ledger-budget-row.has-carry > .brewin-ledger-budget-subs { grid-column: 3 / -2; }
 .brewin-ledger-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
 .brewin-ledger-setup-row .brewin-ledger-card-title { grid-column: 1 / -1; }
 
@@ -221,6 +228,7 @@ body.is-phone .brewin-ledger-window .brewin-ledger-when { flex-wrap: nowrap; }
 body.is-phone .brewin-ledger-window .brewin-ledger-when .brewin-ledger-chip { flex: 1 1 auto; padding: 0 8px; }
 body.is-phone .brewin-ledger-budget-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
 body.is-phone .brewin-ledger-budget-subs { grid-column: 1 / -1; grid-row: auto; }
+body.is-phone .brewin-ledger-budget-row > .brewin-ledger-budget-need, body.is-phone .brewin-ledger-budget-row > .brewin-ledger-budget-carry, body.is-phone .brewin-ledger-budget-row.has-carry > .brewin-ledger-budget-subs { grid-column: 1 / -1; grid-row: auto; }
 body.is-phone .brewin-ledger-budget-row .brewin-ledger-budget-del { grid-column: 3; grid-row: 1; }
 
 body.is-phone { --brewin-ledger-navbar-room: 0px; }
@@ -233,3 +241,4 @@ body.is-phone.is-floating-nav {
 body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
   padding: 12px 12px calc(var(--brewin-ledger-navbar-room) + max(32px, var(--safe-area-inset-bottom, 0px)));
 }
+.brewin-ledger-num.is-short { color: var(--text-error); }

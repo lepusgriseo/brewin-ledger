@@ -11,7 +11,8 @@ It only records. It never moves real money.
 
 **Log**
 - [**Quick add**](#quick-add): amount, what, Save.
-- [**Bills and repeats**](#bills-and-repeats) that post themselves on their date.
+- [**Bills and repeats**](#bills-and-repeats) that post themselves on their date, and what to set aside for yearly
+  ones.
 - [**Moving money**](#moving-money) between your accounts.
 - [**Receipts and invoices**](#receipts-and-invoices) on any entry.
 - **Nothing spent today:** one tap, and a day with no spending still counts as logged.
@@ -19,7 +20,11 @@ It only records. It never moves real money.
   device.
 
 **See**
-- [**Month**](#month): what's left to spend, and each category against its budget.
+- [**Month**](#month): what's left to spend, and each category against its budget, with a warning when one is
+  heading over.
+- [**Budgets that bend**](#budgets-that-bend): what's left carries into next month, or a different budget for
+  December alone.
+- [**Needs, wants, kept**](#needs-wants-kept) against 50/30/20, with a savings rate.
 - [**Worth**](#worth): accounts, net worth and goals.
 - [**Ahead**](#ahead): the next 12 months.
 - [**Search**](#search) every entry, in every month, and change several at once.
@@ -89,6 +94,9 @@ prices went up.
   date.
 - A bill dated the 31st falls on the last day of a shorter month.
 - If two devices post the same bill, it counts once. A posting you delete doesn't come back.
+- **Set aside:** a bill that comes less often than every two months, such as car insurance, shows what to put by
+  each month and what should be there already. Pick a pot in *Set aside in* and the Bills tab says whether it holds
+  enough.
 
 </details>
 
@@ -124,6 +132,37 @@ What's left to spend after the bills still to come, a bar for each category, and
 - Renaming a category renames it in past entries, bills and planned costs too.
 - *Nothing spent today* logs a day with nothing spent. Spend something later that day and it goes.
 - A refund takes money off its category. It isn't income.
+- **Heading over:** from the 5th, a category under budget but spending fast enough to pass it, bills still to come
+  included, says how far over it's heading and from which day. Bills don't set the pace.
+
+</details>
+
+### Budgets that bend
+
+A budget for each category, and two ways to bend it: carry what's left over, or give one month its own figure.
+
+<details><summary>More</summary>
+
+- **Carries over**, in the budget window: what's left and what's overspent, only what's left, or only what's
+  overspent goes into next month. It counts from the month it was turned on.
+- A month with something carried in says how much under its category.
+- **This month** on the Month tab sets budgets for that month alone. The usual figure is shown beside each one;
+  put it back to undo it.
+- Both are kept in `Budget.md`, under *Carry over* and *Other months*.
+
+</details>
+
+### Needs, wants, kept
+
+What came in, split into needs, wants and what was kept, against 50/30/20 or your own split.
+
+<details><summary>More</summary>
+
+- Mark each category a need or a want in the budget window, or from *Sort* on the card.
+- What was kept is the savings rate: what came in and wasn't spent.
+- In the current month, pay still to come from your bills counts, so the shares mean something before payday.
+- Categories not yet sorted show on their own line.
+- Change the split in settings: *Needs, wants, kept*.
 
 </details>
 
@@ -272,7 +311,8 @@ of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 
 ## Settings
 
-The folder, a note that new ones link up to, the currency, whether bills post themselves, a habit to tick, the password (with how
+The folder, a note that new ones link up to, the currency, whether bills post themselves, a habit to tick, the
+needs/wants/kept split, the password (with how
 soon it locks, and a test of the recovery code), and on a computer a test of the latest backup.
 
 ---
@@ -292,7 +332,7 @@ All in one folder (`Ledger` by default).
 | `Bills/*.md` | one per bill, income or regular transfer |
 | `Goals/*.md` | target, date and the accounts that count |
 | `Receipts/*` | pictures and PDFs |
-| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months* and *Tags* |
+| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over* and *Needs and wants* |
 | `Planned.md` | one-off costs still to come |
 
 A month's table is `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is
