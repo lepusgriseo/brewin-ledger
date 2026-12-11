@@ -20,6 +20,9 @@ import { LooseModal } from "./receiptUi";
 import { SearchModal } from "./searchModal";
 import { WeeklyModal } from "./weeklyModal";
 import { weeklyDue } from "./weekly";
+import { splitBase } from "./split";
+import { TagTotal, tagTotals } from "./tags";
+import { TagBudgetModal } from "./tagModal";
 import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
@@ -275,7 +278,44 @@ export class LedgerView extends ItemView {
       });
     }
 
+    this.drawTags(left, d);
     this.drawEntries(cols.createDiv(), d, s.daysLogged);
+  }
+
+  /** What each tag adds up to, across categories and months, against its budget. */
+  private drawTags(parent: HTMLElement, d: Data): void {
+    const all = tagTotals(d.rows, d.ix, incomeNames(d.cats));
+    const budgets = d.tagBudgets.filter((b) => !all.some((t) => same(t.tag, b.tag)));
+    if (!all.length && !d.tagBudgets.length) return;
+    const card = parent.createDiv({ cls: C("card") });
+    const head = card.createDiv({ cls: C("card-head") });
+    head.createDiv({ cls: C("card-title"), text: "Tags" });
+    button(head, "Budgets", { icon: "sliders-horizontal", label: "Budgets for tags", on: () => new TagBudgetModal(this.app, this.plugin).open() });
+    const today = todayISO();
+    const recent = (t: TagTotal) => t.to >= addDays(today, -183) || d.tagBudgets.some((b) => same(b.tag, t.tag));
+    const line = (box: HTMLElement, tag: string, t: TagTotal | null) => {
+      const budget = d.tagBudgets.find((b) => same(b.tag, tag))?.budget ?? null;
+      const spent = t?.spent ?? 0;
+      const r = box.createDiv({ cls: C("cat") });
+      const h = r.createDiv({ cls: C("row") });
+      h.createDiv({ cls: C("grow"), text: `#${tag}` });
+      const words = budget === null ? this.cur(spent) : `${this.cur(spent)} of ${this.short(budget)}`;
+      h.createDiv({ cls: C("num"), text: words });
+      const over = budget !== null && spent > budget;
+      if (budget !== null) meter(r, budget ? (spent / budget) * 100 : 100, `#${tag}`, over ? "over" : spent > budget * 0.85 ? "near" : "ok");
+      const bits = t ? [`${t.entries} entr${t.entries === 1 ? "y" : "ies"}`, t.from === t.to ? niceDate(t.from, today) : `${niceDate(t.from, today)} to ${niceDate(t.to, today)}`, ...t.byCategory.slice(0, 3).map((c) => `${c.name} ${this.short(c.spent)}`)] : ["nothing yet"];
+      if (budget !== null) bits.unshift(over ? `${this.cur(spent - budget)} over` : `${this.cur(budget - spent)} left`);
+      r.createDiv({ cls: C("muted"), text: bits.join(" · ") });
+      tappable(r, `#${tag}: ${words}. Show its entries`, () => new SearchModal(this.app, this.plugin, `#${tag}`).open());
+    };
+    for (const t of all.filter(recent)) line(card, t.tag, t);
+    for (const b of budgets) line(card, b.tag, null);
+    const old = all.filter((t) => !recent(t));
+    if (old.length) {
+      const det = card.createEl("details");
+      det.createEl("summary", { text: `${old.length} older tag${old.length === 1 ? "" : "s"}` });
+      for (const t of old) line(det, t.tag, t);
+    }
   }
 
   private drawEntries(el: HTMLElement, d: Data, daysLogged: number): void {
@@ -337,6 +377,7 @@ export class LedgerView extends ItemView {
       const n = r.receipts?.length ?? 0;
       if (n) setIcon(name.createSpan({ cls: C("clip") }), "paperclip");
       const bits = [r.to ? `${r.account} → ${r.to}` : `${subOf(r.category) || mainOf(r.category) || "No category"} · ${r.account}`];
+      if (splitBase(r.id)) bits.push("split");
       if (r.for === "joint") bits.push("for joint, to settle");
       if (r.for === "joint settled") bits.push("for joint, settled");
       if (r.note) bits.push(r.note);

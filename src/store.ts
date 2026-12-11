@@ -3,11 +3,11 @@
 // properties it means to change are touched.
 
 import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
-import { Account, Accounts, ADJUSTMENT, NO_SPEND, TRANSFER, accountIndex, isNoSpend, loggedOn, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
+import { Account, Accounts, ADJUSTMENT, NO_SPEND, TRANSFER, accountIndex, isNoSpend, isPosted, loggedOn, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
 import { Bill, due, posting } from "./bills";
 import { Goal } from "./goals";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
-import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
+import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
 import { Codec, createKey, isDamaged, isEncrypted, openKey, readKeyNote, relock, Way } from "./crypto";
@@ -16,6 +16,7 @@ import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
 import { OtherBudget, budgetAt, keepPast, readOther } from "./budgets";
 import { BackupReport, TarFile, checkBackup } from "./backupCheck";
+import { TagBudget, readTagBudgets, setTagBudget } from "./tags";
 import { UndoStack, stepLabel, undoAction } from "./undo";
 import { ReceiptFiles } from "./receiptFiles";
 import { Attach, extOf, isCoded, isMatching } from "./receipts";
@@ -35,6 +36,8 @@ export interface Data {
   cats: Category[];
   /** Budgets from before a change, and for one month only. */
   other: OtherBudget[];
+  /** Budgets for tags, such as a trip. */
+  tagBudgets: TagBudget[];
   planned: Planned[];
   payees: Payee[];
   /** Lines and notes that couldn't be read, or name an account with no note. */
@@ -90,6 +93,9 @@ export class LedgerStore {
   private queue: Promise<unknown> = Promise.resolve();
   /** While notes are being encrypted or decrypted, their changes are our own. */
   private converting = false;
+
+  /** Told when something is logged by hand: its date, and nothing else. */
+  onLogged: ((date: string) => void) | null = null;
 
   constructor(private app: App, private settings: () => StoreSettings) {
     this.files = new VaultFiles(app, () => this.folder);
@@ -424,6 +430,7 @@ export class LedgerStore {
     const receipts = key ? await this.receipts.add(e, files, key.public) : [];
     try {
       await this.files.addSealed(sealedText({ ...e, ...(receipts.length ? { receipts } : {}) }));
+      this.onLogged?.(e.date);
     } catch (err) {
       for (const n of receipts) await this.receipts.bin(n);
       throw err;
@@ -502,6 +509,7 @@ export class LedgerStore {
     const problems: Problem[] = [];
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
+    let tagBudgets: TagBudget[] = [];
     let planned: Planned[] = [];
     let rows: Row[] = [];
     for (const [path, text] of [...this.texts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -513,6 +521,7 @@ export class LedgerStore {
       if (rel === "Budget.md") {
         cats = readBudget(text);
         other = readOther(text);
+        tagBudgets = readTagBudgets(text);
       }
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
@@ -547,7 +556,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -670,6 +679,37 @@ export class LedgerStore {
     // Something spent after all: that day's "nothing spent" goes.
     if (!isNoSpend(e)) for (const r of this.data().rows.filter((x) => x.date === e.date && isNoSpend(x))) await this.edit(r.path, label, (t) => changeEntry(t, r, null));
     this.notify();
+    if (!isPosted(e)) this.onLogged?.(e.date);
+  }
+  /** Changes the category, account or name of several entries as one step. A move keeps its category. */
+  async changeMany(rows: Row[], patch: { category?: string; account?: string; what?: string }): Promise<number> {
+    const label = `change ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`;
+    const next = (r: Row): Entry => {
+      const { path: _p, line: _l, raw: _r, ...e } = r;
+      return { ...e, ...(patch.what ? { what: patch.what } : {}), ...(patch.account ? { account: patch.account } : {}), ...(patch.category && !r.to ? { category: patch.category } : {}) };
+    };
+    const changed = rows.filter((r) => entryLine(next(r)) !== entryLine(r));
+    // A plain Ledger names receipts after their entry, so those are renamed with it, one at a time.
+    const named = changed.filter((r) => r.receipts?.length && !this.pub && patch.what);
+    for (const r of named) await this.change(r, next(r));
+    const rest = changed.filter((r) => !named.includes(r));
+    for (const path of new Set(rest.map((r) => r.path))) {
+      await this.edit(path, label, (t) => rest.filter((r) => r.path === path).reduce((s, r) => changeEntry(s, r, next(r)), t));
+    }
+    this.notify();
+    return changed.length;
+  }
+  /** Saves a split purchase: `old` are its parts as they were (none when it's new), `next` what they are now. */
+  async saveSplit(old: Row[], next: Entry[], files: Attach[] = []): Promise<void> {
+    const label = `edit ${next[0]?.what || "entry"}`;
+    for (const [i, e] of next.entries()) {
+      const was = old.find((r) => r.id === e.id);
+      const extra = i === 0 ? files : [];
+      if (was) await this.change(was, e, extra);
+      else await this.withFiles(e, extra, (x) => this.put(x, label));
+    }
+    for (const r of old.filter((x) => !next.some((e) => e.id === x.id))) await this.remove(r);
+    this.notify();
   }
   /** Logs a day with nothing spent, so it counts as a day logged. */
   async nothingSpent(date = todayISO()): Promise<void> {
@@ -679,6 +719,7 @@ export class LedgerStore {
     if (!account) throw new Error("Add an account first.");
     await this.put({ date, amount: 0, what: NO_SPEND, category: NO_SPEND, account, to: null, for: "", note: "", id: newId() }, "log nothing spent");
     this.notify();
+    this.onLogged?.(date);
   }
   /** Changes an entry; a new date in another month moves its line to that month's note. */
   async change(row: Row, next: Entry, files: Attach[] = []): Promise<void> {
@@ -828,6 +869,11 @@ export class LedgerStore {
   }
   textOf = (path: string): string => this.texts.get(path) ?? "";
 
+  /** Sets a tag's budget, or with null takes it away. */
+  async setTagBudget(tag: string, budget: number | null): Promise<void> {
+    await this.edit(this.budgetPath, `budget for #${tag}`, (t) => setTagBudget(t, tag, budget), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
+    this.notify();
+  }
   /** The categories with the budgets they had in that month. */
   catsAt = (month: string): Category[] => budgetAt(month, this.data().cats, this.data().other);
   /** Saves the categories. Earlier months keep the budgets they had. */

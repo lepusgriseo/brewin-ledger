@@ -16,8 +16,10 @@ export interface LedgerSettings {
   lockAfter: number;
   /** When the weekly money check was last done. A date, never an amount. */
   weeklyDone: string;
+  /** A Brewin Habits habit ticked when something is logged by hand today. Empty: none. Only ever yes or no. */
+  habit: string;
 }
-export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "" };
+export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "", habit: "" };
 const LOCK_AFTER = [1, 5, 15, 30, 60];
 
 export function cleanSettings(raw: unknown): LedgerSettings {
@@ -29,6 +31,7 @@ export function cleanSettings(raw: unknown): LedgerSettings {
     currency: typeof r.currency === "string" ? r.currency : D.currency,
     postBills: typeof r.postBills === "boolean" ? r.postBills : D.postBills,
     lockAfter: LOCK_AFTER.includes(r.lockAfter as number) ? (r.lockAfter as number) : D.lockAfter,
+    habit: typeof r.habit === "string" ? r.habit.trim() : D.habit,
     weeklyDone: typeof r.weeklyDone === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.weeklyDone) ? r.weeklyDone : D.weeklyDone,
   };
 }
@@ -87,6 +90,17 @@ export class LedgerSettingTab extends PluginSettingTab {
               await this.plugin.postDue();
             }),
           ),
+        ),
+        settingRow("Tick a habit", "A Brewin Habits habit ticked when you log something today, a day with nothing spent included. It's told yes or no, never an amount.", (row) =>
+          row.addDropdown((dd) => {
+            dd.addOption("", "None");
+            for (const h of this.plugin.habitNames()) dd.addOption(h, h);
+            if (s.habit && !this.plugin.habitNames().includes(s.habit)) dd.addOption(s.habit, `${s.habit} (not found)`);
+            dd.setValue(s.habit).onChange(async (v) => {
+              s.habit = v;
+              await this.plugin.saveSettings();
+            });
+          }),
         ),
         settingRow("Budget and categories", "What each category may take a month, and the subcategories offered.", (row) =>
           row.addButton((b) => b.setButtonText("Edit").onClick(() => this.plugin.unlocked(() => new BudgetModal(this.app, this.plugin).open()))),

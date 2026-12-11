@@ -15,12 +15,15 @@ It only records. It never moves real money.
 - [**Moving money**](#moving-money) between your accounts.
 - [**Receipts and invoices**](#receipts-and-invoices) on any entry.
 - **Nothing spent today:** one tap, and a day with no spending still counts as logged.
+- [**Check against the bank's file**](#check-against-the-banks-file): what's missing or different, read on the
+  device.
 
 **See**
 - [**Month**](#month): what's left to spend, and each category against its budget.
 - [**Worth**](#worth): accounts, net worth and goals.
 - [**Ahead**](#ahead): the next 12 months.
-- [**Search**](#search) every entry, in every month.
+- [**Search**](#search) every entry, in every month, and change several at once.
+- [**Tags**](#tags) for a trip or a house move, with a total and a budget.
 - [**Weekly money check**](#weekly-money-check): about two minutes on a Sunday.
 
 **Share and protect**
@@ -52,6 +55,16 @@ Each section says what the feature is for. Open **More** for the details.
 Amount, what, Save. Someone you've paid before brings their category and account back.
 
 <details><summary>More</summary>
+
+- **Favourites:** something bought often for the same amount shows as a chip, *Flat white · £3.20*. One tap logs
+  it for today.
+- **Log again** on any entry opens a new one filled in like it, dated today.
+- **Split** a purchase between categories: the parts must add up to the total. Each part is its own entry, and
+  opening any of them shows the whole purchase.
+- **＋ New category…** at the end of the category list adds one without leaving the window. `Food / Takeaway`
+  adds a subcategory.
+- **Tick a habit:** pick a Brewin Habits habit in settings, and logging anything today ticks it. Habits is told
+  yes, never an amount.
 
 On a phone, make a home-screen shortcut to one of these:
 
@@ -145,6 +158,39 @@ Find any entry by its name, amount, account, category, note or date, or by wheth
 - Every word must match: `tesco groceries` finds both.
 - `>50`, `<10` or `=12.50` match amounts. `2026-11` or `november` match a month.
 - The total in and out of what's found is shown above the list. Tap one to open it.
+- **Select** to tick several and give them a new category, account or name in one go. Undo puts them back.
+
+</details>
+
+### Tags
+
+Something that cuts across categories, such as a trip or a house move: write `#paris-trip` in an entry's note.
+
+<details><summary>More</summary>
+
+- The Month tab lists each tag with what it adds up to, when, and its biggest categories. Tap one to see its
+  entries.
+- **Budgets** gives a tag one figure for everything in it, whatever its category.
+- Tags used lately are offered as chips under the note when adding.
+- Tag budgets are kept in `Budget.md` under *Tags*.
+
+</details>
+
+### Check against the bank's file
+
+Download a CSV statement from your bank and pick it: the Ledger lists what's in both, what's missing, what
+differs and what's only in the Ledger. Only what you tick is added or changed.
+
+<details><summary>More</summary>
+
+- The file is read on the device. It isn't saved or sent anywhere.
+- The columns are guessed from the headings and what's in them: one amount column, or paid out and paid in.
+  Open *Columns* to change them, or the date order, or to say spending is shown as plus.
+- An entry counts as in both when the amount matches and the dates are within 3 days of each other.
+- Something added from the file takes its category from an earlier entry with the same name, or is marked to
+  sort.
+- Moves between an account and its own pots are left out: the bank never sees them.
+- Open an account and choose *Check a bank file*, or use the command.
 
 </details>
 
@@ -226,7 +272,7 @@ of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 
 ## Settings
 
-The folder, a note that new ones link up to, the currency, whether bills post themselves, the password (with how
+The folder, a note that new ones link up to, the currency, whether bills post themselves, a habit to tick, the password (with how
 soon it locks, and a test of the recovery code), and on a computer a test of the latest backup.
 
 ---
@@ -246,11 +292,12 @@ All in one folder (`Ledger` by default).
 | `Bills/*.md` | one per bill, income or regular transfer |
 | `Goals/*.md` | target, date and the accounts that count |
 | `Receipts/*` | pictures and PDFs |
-| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months* |
+| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months* and *Tags* |
 | `Planned.md` | one-off costs still to come |
 
 A month's table is `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is
-negative. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. A row that can't be read is
+negative. The parts of a split purchase share an ID stem: `abc~1`, `abc~2`. A day with nothing spent is an entry
+of `0.00` in the category *Nothing spent*. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. A row that can't be read is
 left as written and listed under *Needs a look*.
 
 </details>
@@ -268,9 +315,9 @@ writes nothing into the note.
 
 ### Commands
 
-Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Add an account · Add a
-pot to an account · Move money between accounts · Settle up with the joint account · Plan a cost · Test the latest
-backup · Lock the Ledger · Undo the last change
+Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Check against the bank's
+file · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account ·
+Plan a cost · Test the latest backup · Lock the Ledger · Undo the last change
 
 ### Network use
 

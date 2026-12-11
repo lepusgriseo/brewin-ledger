@@ -111,3 +111,16 @@ test("a renamed main category keeps its subcategory, and leaves others alone", a
   assert.equal(recategorise("Fun", r), null);
   assert.equal(recategorise("", r), null);
 });
+
+test("favourites: bought often for the same amount, lately", async () => {
+  const { favourites, payees } = await import("../src/payees");
+  const { row } = await import("./helpers");
+  const rows = [
+    row("2026-12-01", -320, { what: "Coffee" }), row("2026-12-03", -320, { what: "Coffee" }), row("2026-12-05", -350, { what: "Coffee" }), row("2026-12-07", -320, { what: "Coffee" }),
+    row("2026-12-01", -1000, { what: "Shop" }), row("2026-12-02", -2000, { what: "Shop" }), row("2026-12-03", -3000, { what: "Shop" }),
+    row("2026-08-01", -500, { what: "Old" }), row("2026-08-02", -500, { what: "Old" }), row("2026-08-03", -500, { what: "Old" }),
+    row("2026-12-01", -999, { what: "Twice" }), row("2026-12-02", -999, { what: "Twice" }),
+  ];
+  const f = favourites(rows, payees(rows), "2026-12-10");
+  assert.deepEqual(f.map((x) => [x.what, x.amount]), [["Coffee", -320]]);
+});

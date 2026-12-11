@@ -1,6 +1,7 @@
 import { MarkdownRenderChild, Notice, Plugin, WorkspaceLeaf } from "obsidian";
 import { SearchModal } from "./searchModal";
 import { WeeklyModal } from "./weeklyModal";
+import { CsvModal } from "./csvModal";
 import { TestBackupModal } from "./testModals";
 import { LEDGER_VIEW, LedgerView, TABS, Tab } from "./view";
 import { LedgerSettingTab, LedgerSettings, cleanSettings } from "./settings";
@@ -27,6 +28,11 @@ const STARTER: [string, Category["kind"], string[]][] = [
   ["Other", "spending", []],
   ["Income", "income", ["Salary", "Interest"]],
 ];
+
+interface HabitsApi {
+  day?: (iso: string) => { path: string; title: string; value: number }[];
+  checkIn?: (path: string) => Promise<void>;
+}
 
 export default class BrewinLedgerPlugin extends Plugin {
   settings!: LedgerSettings;
@@ -66,6 +72,7 @@ export default class BrewinLedgerPlugin extends Plugin {
   async onload(): Promise<void> {
     this.settings = cleanSettings(await this.loadData());
     this.store = new LedgerStore(this.app, () => this.settings);
+    this.store.onLogged = (date) => void this.tickHabit(date);
     this.registerView(LEDGER_VIEW, (leaf: WorkspaceLeaf) => new LedgerView(leaf, this));
     this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
     this.addCommand({ id: "open", name: "Open the Ledger", callback: () => void this.openView() });
@@ -76,6 +83,7 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
     this.addCommand({ id: "nothing-spent", name: "Nothing spent today", callback: () => this.unlocked(() => void this.nothingSpent()) });
     this.addCommand({ id: "test-backup", name: "Test the latest backup", callback: () => this.unlocked(() => new TestBackupModal(this.app, this).open()) });
+    this.addCommand({ id: "bank-file", name: "Check against the bank's file", callback: () => this.unlocked(() => new CsvModal(this.app, this).open()) });
     this.addCommand({ id: "weekly", name: "Weekly money check", callback: () => this.unlocked(() => new WeeklyModal(this.app, this).open()) });
     this.addCommand({ id: "search", name: "Search entries", callback: () => this.unlocked(() => new SearchModal(this.app, this).open()) });
     this.addCommand({ id: "plan", name: "Plan a cost", callback: () => this.unlocked(() => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open()) });
@@ -142,6 +150,31 @@ export default class BrewinLedgerPlugin extends Plugin {
     } catch (e) {
       console.error("Brewin Ledger: couldn't post what's due", e);
       new Notice(`Ledger couldn't post what's due: ${(e as Error).message}`);
+    }
+  }
+  private habitsApi(): HabitsApi | null {
+    const plugins = (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: HabitsApi }> } }).plugins?.plugins;
+    const api = plugins?.["brewin-habits"]?.api;
+    return api?.day && api.checkIn ? api : null;
+  }
+  /** The habits Brewin Habits has today, by name. */
+  habitNames(): string[] {
+    try {
+      return this.habitsApi()?.day!(todayISO()).map((r) => r.title) ?? [];
+    } catch {
+      return [];
+    }
+  }
+  /** Ticks the chosen habit for today, if it isn't already. Only ever yes: no amount is passed on. */
+  async tickHabit(date: string): Promise<void> {
+    const name = this.settings.habit.trim().toLowerCase();
+    const api = this.habitsApi();
+    if (!name || !api || date !== todayISO()) return;
+    try {
+      const row = api.day!(date).find((r) => r.title.trim().toLowerCase() === name);
+      if (row && !(row.value > 0)) await api.checkIn!(row.path);
+    } catch (e) {
+      console.error("Brewin Ledger: couldn't tick the habit", e);
     }
   }
   async nothingSpent(): Promise<void> {

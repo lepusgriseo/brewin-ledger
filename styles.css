@@ -144,9 +144,19 @@
 .brewin-ledger-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
 .brewin-ledger-setup-row .brewin-ledger-card-title { grid-column: 1 / -1; }
 
+.brewin-ledger-form > .brewin-ledger-new-cat { grid-column: 1 / -1; }
+
+/* ── Split ───────────────────────────────────────────────────────────────── */
+.brewin-ledger-split { gap: 8px; }
+.brewin-ledger-split-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.5em, 8em) auto; gap: 8px; align-items: end; }
+.brewin-ledger-card.brewin-ledger-split.is-closed { padding: 0; border: none; }
+
 /* ── Search ──────────────────────────────────────────────────────────────── */
 .brewin-ledger-window input.brewin-ledger-search { width: 100%; }
 .brewin-ledger-search-window .brewin-ledger-list { gap: 0; }
+.brewin-ledger-bulk { gap: 8px; }
+.brewin-ledger-search-window .brewin-ledger-entry input[type="checkbox"] { flex: 0 0 auto; }
+.brewin-ledger-window .brewin-ledger-btn.is-on { background: var(--interactive-accent); color: var(--text-on-accent); }
 
 /* ── Receipts ──────────────────────────────────────────────────────────────── */
 .brewin-ledger-clip { display: inline-flex; margin-inline-start: 6px; vertical-align: -2px; color: var(--text-muted); }
@@ -204,7 +214,7 @@ body.is-phone .brewin-ledger-window .brewin-ledger-field select { height: 44px; 
 body.is-phone .brewin-ledger-window textarea.brewin-ledger-raw { font-size: 16px; }
 body.is-phone .brewin-ledger-window input.brewin-ledger-search { height: 44px; font-size: 16px; }
 body.is-phone .brewin-ledger-entry, body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-ahead > summary, body.is-phone .brewin-ledger details > summary { min-height: 44px; }
-body.is-phone .brewin-ledger-check { --checkbox-size: 24px; }
+body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-search-window .brewin-ledger-entry { --checkbox-size: 24px; }
 body.is-phone .brewin-ledger-nav-title { min-width: 0; flex: 1; }
 body.is-phone .brewin-ledger-window .brewin-ledger-save { flex: 1 1 100%; order: 9; }
 body.is-phone .brewin-ledger-window .brewin-ledger-when { flex-wrap: nowrap; }

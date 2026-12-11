@@ -11,6 +11,7 @@ import { money, plainMoney, toPence } from "./money";
 import { isISO, niceDate, todayISO } from "./dates";
 import { LedgerStore } from "./store";
 import { EntryModal } from "./entryModal";
+import { CsvModal, checkable } from "./csvModal";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, potLabel, readMoney, segments, selectField, sure, tappable, textField } from "./ui";
 
 /** What you owe on a card is typed as a plain figure and kept as a minus. */
@@ -80,6 +81,7 @@ export class AccountModal extends LedgerModal {
       const acts = el.createDiv({ cls: C("chips") });
       if (all.filter((x) => !x.closed).length > 1) button(acts, "Move money", { icon: "arrow-right-left", on: () => reopen(new EntryModal(this.app, this.plugin, null, { move: true, account: a.name })) });
       if (canSplit(a)) button(acts, "New pot", { icon: "plus", on: () => reopen(new PotModal(this.app, this.plugin, a.name)) });
+      if (checkable([a]).length) button(acts, "Check a bank file", { icon: "file-check", on: () => reopen(new CsvModal(this.app, this.plugin, a.name)) });
     }
 
     const form = el.createDiv({ cls: C("form") });

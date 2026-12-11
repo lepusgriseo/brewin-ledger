@@ -37,3 +37,32 @@ export function suggest(all: Payee[], typed: string, today: string, max = 6): Pa
     .slice(0, max);
 }
 export const exact = (all: Payee[], typed: string): Payee | null => all.find((p) => same(p.what, typed)) ?? null;
+
+export interface Favourite extends Payee {
+  /** Pence, minus: what it usually costs. */
+  amount: number;
+}
+/**
+ * Things bought often for the same amount: three times or more in the last 90 days, the same amount at
+ * least three of the last five times. One tap logs one.
+ */
+export function favourites(rows: Row[], all: Payee[], today: string, max = 4): Favourite[] {
+  const since = new Date(Date.parse(today) - 90 * 86400000).toISOString().slice(0, 10);
+  const by = new Map<string, Row[]>();
+  for (const r of rows) {
+    if (r.date < since || r.date > today || r.to || r.amount >= 0 || isPosted(r) || r.for === "settle") continue;
+    const k = r.what.trim().toLowerCase();
+    if (k) by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  const out: (Favourite & { n: number })[] = [];
+  for (const [k, list] of by) {
+    if (list.length < 3) continue;
+    const last = [...list].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+    const counts = new Map<number, number>();
+    for (const r of last) counts.set(r.amount, (counts.get(r.amount) ?? 0) + 1);
+    const [amount, n] = [...counts].sort((a, b) => b[1] - a[1])[0];
+    const p = all.find((x) => x.what.toLowerCase() === k);
+    if (n >= 3 && p && !p.to && !p.income) out.push({ ...p, amount, n: list.length });
+  }
+  return out.sort((a, b) => b.n - a.n || a.what.localeCompare(b.what)).slice(0, max).map(({ n: _, ...f }) => f);
+}
