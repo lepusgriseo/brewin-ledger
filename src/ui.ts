@@ -106,16 +106,20 @@ export function checkField(parent: HTMLElement, label: string, value: boolean, h
   return i;
 }
 
-/** Accounts to pick from: the everyday ones first, closed ones left out. */
+/** A pot says whose it is, wherever it's listed on its own. */
+export const potLabel = (a: Account): string => (a.potOf ? `${a.name} · ${a.potOf}` : a.name);
+
+/** Accounts to pick from: the everyday ones first, each followed by its pots, closed ones left out. */
 export function accountOptions(list: Account[], keep = ""): [string, string][] {
   const rank = (a: Account) => {
     const g = GROUPS.indexOf(a.group);
     return (a.owner === "other" ? 100 : 0) + (a.spendable ? 0 : 50) + (g < 0 ? 40 : g);
   };
+  const top = (a: Account) => (a.potOf && list.find((x) => same(x.name, a.potOf ?? ""))) || a;
   return list
     .filter((a) => !a.closed || same(a.name, keep))
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-    .map((a) => [a.name, a.name]);
+    .sort((a, b) => rank(top(a)) - rank(top(b)) || top(a).name.localeCompare(top(b).name) || Number(!!a.potOf) - Number(!!b.potOf) || a.name.localeCompare(b.name))
+    .map((a) => [a.name, potLabel(a)]);
 }
 /** Main categories, each followed by its subcategories (the listed ones and any already used). */
 export function categoryOptions(cats: Category[], kind: "spending" | "income", used: string[]): [string, string][] {

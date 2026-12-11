@@ -11,6 +11,7 @@ export interface Point {
 }
 
 const NS = "http://www.w3.org/2000/svg";
+let drawn = 0;
 function el(parent: Element, name: string, attrs: Record<string, string | number>, cls?: string): SVGElement {
   const n = activeDocument.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
@@ -45,7 +46,10 @@ export function lineChart(parent: HTMLElement, pts: Point[], title: string, fmt:
   const ys = pts.map((p) => p.value);
   // Net worth or a balance: the shape matters, so the axis fits the line rather than starting at zero.
   const dom = yDomainFor(ys, Math.min(...ys) < 0);
-  const svg = el(wrap, "svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": `${title}: ${pts.map((p) => `${p.label} ${fmt(p.value)}`).join(", ")}` });
+  const id = `${C("chart")}-${++drawn}`;
+  const svg = el(wrap, "svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-labelledby": id });
+  // Not an aria-label: Obsidian shows those as tooltips, and fails on an SVG.
+  el(svg, "desc", { id }).textContent = `${title}: ${pts.map((p) => `${p.label} ${fmt(p.value)}`).join(", ")}`;
   const y = scaleLinear(dom, [ib.y1, ib.y0]);
   for (const t of axisTicks(dom, roundSteps(dom))) {
     el(svg, "line", { x1: ib.x0, x2: ib.x1, y1: y(t), y2: y(t) }, C("chart-grid"));

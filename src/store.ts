@@ -3,10 +3,10 @@
 // properties it means to change are touched.
 
 import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
-import { Account, Accounts, ADJUSTMENT, TRANSFER, accountIndex, balance, findAccount, unknownAccounts } from "./ledger";
+import { Account, Accounts, ADJUSTMENT, TRANSFER, accountIndex, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
 import { Bill, due, posting } from "./bills";
 import { Goal } from "./goals";
-import { FM, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
+import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
@@ -439,7 +439,7 @@ export class LedgerStore {
 
   data(): Data {
     if (this.memo) return this.memo;
-    const accounts: Account[] = [];
+    const read: Account[] = [];
     const bills: Bill[] = [];
     const goals: Goal[] = [];
     const problems: Problem[] = [];
@@ -461,7 +461,7 @@ export class LedgerStore {
         const r = readMonth(path, text);
         rows.push(...r.rows);
         problems.push(...r.problems.filter((p) => !isDamaged(p.raw)));
-      } else if (dir === SUB.accounts) accounts.push(accountFrom(path, name, this.fm(text)));
+      } else if (dir === SUB.accounts) read.push(accountFrom(path, name, this.fm(text)));
       else if (dir === SUB.bills) {
         const r = billFrom(path, name, this.fm(text));
         if (r.bill) bills.push(r.bill);
@@ -477,6 +477,8 @@ export class LedgerStore {
     const d = dedupe(rows);
     rows = d.rows;
     problems.push(...d.problems);
+    const { accounts, why: loose } = joinPots(read);
+    for (const l of loose) problems.push({ path: l.account.path, line: 0, raw: "", why: l.why });
     const ix = accountIndex(accounts);
     for (const u of unknownAccounts(rows, ix)) problems.push({ path: u.row.path, line: u.row.line, raw: u.row.raw, why: `there's no account called "${u.name}"` });
     for (const b of bills) {
@@ -551,9 +553,20 @@ export class LedgerStore {
     return total;
   }
 
-  /** The bank's figure for an account: any difference becomes an Adjustment entry. Returns the difference. */
+  /** Makes a pot. What goes in comes out of its account, or for `move` false is money new to the Ledger. */
+  async addPot(pot: Omit<Account, "path">, amount: number, move: boolean, today = todayISO()): Promise<void> {
+    const path = await this.createNote("accounts", pot.name, accountFm({ ...pot, opening: move ? 0 : amount, openingDate: today }));
+    const name = path.split("/").pop()!.replace(/\.md$/, "");
+    if (move && amount) await this.shift(pot.potOf!, name, amount, `add ${name}`, today);
+  }
+  /** Moves money between an account and its pot, as part of some other change. */
+  async shift(from: string, to: string, amount: number, label: string, today = todayISO()): Promise<void> {
+    await this.put({ date: today, amount, what: `To ${to}`, category: TRANSFER, account: from, to, for: "", note: "", id: newId() }, label);
+    this.notify();
+  }
+  /** The bank's figure for an account, pots and all: any difference becomes an Adjustment entry. Returns the difference. */
   async check(a: Account, actual: number, today = todayISO()): Promise<number> {
-    const now = balance(a, this.data().rows, today);
+    const now = whole(a, this.data().accounts, this.data().rows, today);
     if (now === null) throw new Error(`${a.name} hasn't been set up yet.`);
     const diff = actual - now;
     const label = `the balance check on ${a.name}`;

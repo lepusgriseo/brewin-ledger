@@ -47,6 +47,7 @@ export function accountFrom(path: string, name: string, fm: FM): Account {
     spendable: fm.spendable === undefined || fm.spendable === null ? g === "Current" || g === "Credit card" : yes(fm.spendable),
     closed: yes(fm.closed),
     checked: iso(fm.checked),
+    potOf: plain(fm["pot of"]) || null,
   };
 }
 export function accountFm(a: Omit<Account, "path" | "name">): FM {
@@ -61,6 +62,7 @@ export function accountFm(a: Omit<Account, "path" | "name">): FM {
     spendable: a.spendable,
     ...(a.closed ? { closed: true } : {}),
     ...(a.checked ? { checked: a.checked } : {}),
+    "pot of": link(a.potOf),
   };
 }
 

@@ -32,6 +32,8 @@ export interface Account {
   closed: boolean;
   /** When its balance was last checked against the bank. */
   checked: string | null;
+  /** The account this is a pot in. Its money is kept here, and the parent's own balance is what's in no pot. */
+  potOf: string | null;
 }
 
 export const JOINT = "Joint";
@@ -72,6 +74,36 @@ export function moved(a: Account, rows: Row[], from: string, to: string): number
  * in the figure you type, and ones logged later today aren't, so both come out right.
  */
 export const startOf = (a: Account, now: number, rows: Row[], today: string): number => now - moved(a, rows, today, today);
+
+// ── Pots ────────────────────────────────────────────────────────────────────
+
+/**
+ * Pots joined to their accounts: each takes its account's bank, group and owner, and its interest unless
+ * it has its own. One that can't be joined stays an ordinary account, and `why` says what's wrong.
+ */
+export function joinPots(list: Account[]): { accounts: Account[]; why: { account: Account; why: string }[] } {
+  const ix = accountIndex(list);
+  const why: { account: Account; why: string }[] = [];
+  const accounts = list.map((a) => {
+    if (!a.potOf) return a;
+    const p = findAccount(ix, a.potOf);
+    if (p && !p.potOf) return { ...a, potOf: p.name, bank: p.bank, group: p.group, owner: p.owner, rate: a.rate || p.rate };
+    why.push({ account: a, why: p ? `it's a pot in "${a.potOf}", which is a pot itself` : `it's a pot in "${a.potOf}", and there's no account called that` });
+    return { ...a, potOf: null };
+  });
+  return { accounts, why };
+}
+/** An account's pots, by name. */
+export const potsOf = (a: Account, list: Iterable<Account>): Account[] => [...list].filter((x) => x.potOf && same(x.potOf, a.name)).sort((x, y) => x.name.localeCompare(y.name));
+/** What its pots hold together. */
+export const inPots = (a: Account, list: Iterable<Account>, rows: Row[], on: string): number => potsOf(a, list).reduce((s, p) => s + (balance(p, rows, on) ?? 0), 0);
+/** An account with its pots: the figure the bank shows. */
+export function whole(a: Account, list: Iterable<Account>, rows: Row[], on: string): number | null {
+  const own = balance(a, rows, on);
+  return own === null ? null : own + inPots(a, list, rows, on);
+}
+/** Whether an account can be split into pots. */
+export const canSplit = (a: Account): boolean => !a.closed && !a.potOf && a.group !== "Credit card";
 
 /** Your accounts added up; the joint account and other people's money aren't in it. */
 export function netWorth(list: Account[], rows: Row[], on: string): number | null {

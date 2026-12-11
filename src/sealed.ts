@@ -75,10 +75,14 @@ export function matchAccount(typed: string, accounts: Account[]): string | null 
   if (!words.length) return null;
   const exactly = open.find((a) => same(a.name, typed));
   if (exactly) return exactly.name;
-  const has = open.filter((a) => {
-    const parts = a.name.toLowerCase().split(/[^\p{L}\p{N}&]+/u);
-    return words.every((w) => parts.some((p) => p.startsWith(w)));
-  });
+  const fits = (name: (a: Account) => string) =>
+    open.filter((a) => {
+      const parts = name(a).toLowerCase().split(/[^\p{L}\p{N}&]+/u);
+      return words.every((w) => parts.some((p) => p.startsWith(w)));
+    });
+  let has = fits((a) => a.name);
+  // "isa cigars": a pot by its account's name as well.
+  if (!has.length) has = fits((a) => `${a.potOf ?? ""} ${a.name}`);
   return has.length === 1 ? has[0].name : null;
 }
 /** A move added while locked, once both accounts are certain; otherwise what's known, for you to finish. */

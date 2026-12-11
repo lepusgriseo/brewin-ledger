@@ -4,7 +4,7 @@ import { LedgerSettingTab, LedgerSettings, cleanSettings } from "./settings";
 import { LedgerStore } from "./store";
 import { EntryModal, Prefill } from "./entryModal";
 import { SettleModal } from "./settleModal";
-import { PlannedModal } from "./recordModals";
+import { AccountModal, PlannedModal, PotModal } from "./recordModals";
 import { renderBlock } from "./block";
 import { LockWatch } from "./lock";
 import { LockedAddModal, UnlockModal } from "./lockModals";
@@ -67,6 +67,8 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
     this.addCommand({ id: "open", name: "Open the Ledger", callback: () => void this.openView() });
     this.addCommand({ id: "add", name: "Add an entry", callback: () => this.quickAdd() });
+    this.addCommand({ id: "new-account", name: "Add an account", callback: () => this.unlocked(() => new AccountModal(this.app, this, null).open()) });
+    this.addCommand({ id: "new-pot", name: "Add a pot to an account", callback: () => this.unlocked(() => new PotModal(this.app, this).open()) });
     this.addCommand({ id: "move", name: "Move money between accounts", callback: () => this.quickAdd({ move: true }) });
     this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
     this.addCommand({ id: "plan", name: "Plan a cost", callback: () => this.unlocked(() => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open()) });

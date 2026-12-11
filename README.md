@@ -9,6 +9,7 @@ Keep track of your money in Obsidian: log what you spend in a few seconds, and s
 - **Bills.** Bills, salary and regular transfers post themselves on their date. What's still to come, what a year costs, which prices went up.
 - **Worth.** Accounts by group, net worth over time, goals and when you'll reach them.
 - **Ahead.** The next 12 months: income, bills, planned costs and everyday spending, with the lowest point. Try "what if I saved more" without changing anything.
+- **Pots.** Split an account into parts: an ISA with a holiday pot and a small emergency fund. Each has its own balance, and the account shows them added up.
 - **Move money between accounts.** From quick add, the Worth tab, an account, or a command. It's neither income nor spending, so your net worth doesn't change.
 - **Make anything repeat.** Set *Repeat* when you log an entry, and the next ones post themselves.
 - **Joint money, kept apart.** The joint account has its own view and budget. Mark something you bought for it as *For joint* and settle up later with one transfer.
@@ -57,6 +58,9 @@ A month's table: `| Date | Amount | What | Category | Account | For | Note | ID 
 
 - Moving money between your own accounts is neither income nor spending.
 - Accounts with a typed value change when you move money in or out, until you type the next value.
+- A pot is an account with `pot of: "[[ISA]]"`. Filling one moves money out of its account, so your net worth doesn't change. The account's total is its own balance plus its pots, and that total is what you check against the bank.
+- Pots take their account's bank, group and owner, and its interest unless they have their own. Closing a pot puts what's left back.
+- A goal kept in an account counts its pots. A goal can also be kept in one pot.
 - Posting happens while Obsidian is open and the Ledger is unlocked. Anything missed is caught up then, on its right date.
 - The Ledger only records. It never moves real money.
 - A card purchase counts on the day you buy. Paying the card off is a transfer.
@@ -91,7 +95,7 @@ Shows what's left to spend and the next two weeks' bills. Options, one per line:
 <details>
 <summary><strong>Commands</strong></summary>
 
-Open the Ledger · Add an entry · Move money between accounts · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
+Open the Ledger · Add an entry · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
 
 </details>
 

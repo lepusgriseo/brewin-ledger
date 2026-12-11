@@ -90,6 +90,7 @@
 .brewin-ledger-day { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; color: var(--text-muted); font-size: var(--font-ui-small); }
 .brewin-ledger-entry { display: flex; align-items: center; gap: 10px; padding: 6px; margin: 0 -6px; }
 .brewin-ledger-entry-what { overflow-wrap: anywhere; }
+.brewin-ledger-pots { margin-left: 8px; padding-left: 10px; border-left: 2px solid var(--background-modifier-border); }
 @media (hover: hover) {
   .brewin-ledger-cat.brewin-ledger-tap:hover, .brewin-ledger-entry.brewin-ledger-tap:hover { background: var(--background-modifier-hover); }
 }

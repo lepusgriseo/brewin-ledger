@@ -3,7 +3,7 @@
 
 import { ItemView, TFile, WorkspaceLeaf, debounce } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNER_LABEL, Side, balance, effect, incomeNames, isSetUp, monthSummary, netWorth, toSettle, worthOverTime } from "./ledger";
+import { Account, GROUPS, OWNER_LABEL, Side, balance, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
 import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, priceChange, upcoming, yearly } from "./bills";
 import { billsToCome, lookAhead } from "./forecast";
 import { goalProgress } from "./goals";
@@ -12,12 +12,12 @@ import { Data } from "./store";
 import { money, pounds } from "./money";
 import { addDays, addMonths, dayLabel, daysBetween, isMonth, monthEnd, monthName, monthOf, monthShort, niceDate, todayISO, weekStart } from "./dates";
 import { lineChart } from "./charts";
-import { C, button, chip, iconButton, meter, segments, tappable } from "./ui";
+import { C, button, chip, iconButton, meter, potLabel, segments, tappable } from "./ui";
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
 import { FixModal, drawLocked } from "./lockModals";
 import { isToSort, placeMove } from "./sealed";
-import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, SetupModal } from "./recordModals";
+import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
 export type Tab = "month" | "bills" | "worth" | "ahead";
@@ -409,20 +409,24 @@ export class LedgerView extends ItemView {
     const hero = body.createDiv({ cls: [C("card"), C("hero")] });
     hero.createDiv({ cls: C("muted"), text: "Net worth" });
     hero.createDiv({ cls: C("hero-figure"), text: total === null ? "–" : this.cur(total) });
+    const chips = createDiv({ cls: C("chips") });
+    button(chips, "New account", { icon: "plus", label: "Add an account", on: () => new AccountModal(this.app, this.plugin, null).open() });
+    if (d.accounts.some(canSplit)) button(chips, "New pot", { icon: "plus", label: "Add a pot", on: () => new PotModal(this.app, this.plugin).open() });
+    if (d.accounts.filter((a) => !a.closed).length > 1) button(chips, "Move money", { icon: "arrow-right-left", label: "Move money between accounts", on: () => new EntryModal(this.app, this.plugin, null, { move: true }).open() });
     if (pts.length > 1) {
       const diff = pts[pts.length - 1].total - pts[pts.length - 2].total;
       hero.createDiv({ cls: C("muted"), text: `${diff < 0 ? "↓ down" : "↑ up"} ${this.cur(Math.abs(diff))} since the end of ${monthName(pts[pts.length - 2].month).split(" ")[0]}` });
+      hero.append(chips);
       lineChart(hero, pts.map((p, i) => ({ label: i === pts.length - 1 ? "Now" : monthShort(p.month, p.month.endsWith("-01")), value: p.total })), "At each month's end", this.cur, this.short);
     } else if (total === null) hero.createDiv({ cls: C("muted"), text: "Add an account and what it holds today." });
+    if (!chips.parentElement) hero.append(chips);
 
     const cols = body.createDiv({ cls: C("cols") });
     const left = cols.createDiv();
     const acc = left.createDiv({ cls: C("card") });
-    const ah = acc.createDiv({ cls: C("card-head") });
-    ah.createDiv({ cls: C("card-title"), text: "Accounts" });
-    if (d.accounts.filter((a) => !a.closed).length > 1) button(ah, "Move money", { icon: "arrow-right-left", label: "Move money between accounts", on: () => new EntryModal(this.app, this.plugin, null, { move: true }).open() });
-    button(ah, "Add", { icon: "plus", label: "Add an account", on: () => new AccountModal(this.app, this.plugin, null).open() });
-    const open = d.accounts.filter((a) => !a.closed);
+    acc.createDiv({ cls: C("card-title"), text: "Accounts" });
+    // Pots are listed under their account, not beside it.
+    const open = d.accounts.filter((a) => !a.closed && !(a.potOf && findAccount(d.ix, a.potOf)?.closed === false));
     if (!open.length) acc.createDiv({ cls: C("muted"), text: "No accounts yet." });
     const mine = open.filter((a) => a.owner === "me");
     const groups = [...new Set([...GROUPS, ...mine.map((a) => a.group)])];
@@ -431,7 +435,7 @@ export class LedgerView extends ItemView {
       if (!list.length) continue;
       const h = acc.createDiv({ cls: C("day") });
       h.createSpan({ text: g });
-      const known = list.map((a) => balance(a, d.rows, today)).filter((b): b is number => b !== null);
+      const known = list.map((a) => whole(a, d.accounts, d.rows, today)).filter((b): b is number => b !== null);
       h.createSpan({ cls: C("num"), text: known.length ? this.cur(known.reduce((s, b) => s + b, 0)) : "–" });
       for (const a of list) this.accountRow(acc, a, d, today);
     }
@@ -460,13 +464,25 @@ export class LedgerView extends ItemView {
   private accountRow(parent: HTMLElement, a: Account, d: Data, today: string): void {
     const r = parent.createDiv({ cls: C("entry") });
     const m = r.createDiv({ cls: C("grow") });
-    m.createDiv({ cls: C("entry-what"), text: a.name });
-    const b = balance(a, d.rows, today);
+    m.createDiv({ cls: C("entry-what"), text: potLabel(a) });
+    const b = whole(a, d.accounts, d.rows, today);
     const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
     const age = last ? daysBetween(last, today) : 0;
     m.createDiv({ cls: C("muted"), text: [a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`].filter(Boolean).join(" · ") });
     r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
     tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
+    const pots = potsOf(a, d.accounts).filter((x) => !x.closed || balance(x, d.rows, today));
+    if (!pots.length) return;
+    const box = parent.createDiv({ cls: C("pots") });
+    const row = (name: string, own: Account, quiet = false) => {
+      const at = balance(own, d.rows, today);
+      const line = box.createDiv({ cls: C("entry") });
+      line.createDiv({ cls: [C("grow"), C("entry-what"), ...(quiet ? [C("muted")] : [])], text: name });
+      line.createDiv({ cls: [C("num"), ...(quiet ? [C("muted")] : [])], text: at === null ? "–" : this.cur(at) });
+      tappable(line, `${name}${at === null ? "" : `, ${this.cur(at)}`}`, () => new AccountModal(this.app, this.plugin, own).open());
+    };
+    for (const x of pots) row(x.name, x);
+    row("Not in a pot", a, true);
   }
   private drawGoals(parent: HTMLElement, d: Data, extra: number): void {
     const today = todayISO();

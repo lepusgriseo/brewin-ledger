@@ -2,7 +2,7 @@
 
 import { addMonths, monthOf, monthsBetween } from "./dates";
 import { Bill, monthly } from "./bills";
-import { Account, Accounts, balance, findAccount } from "./ledger";
+import { Account, Accounts, balance, findAccount, potsOf } from "./ledger";
 import { Row, same } from "./table";
 
 export interface Goal {
@@ -61,7 +61,9 @@ export function neededPerMonth(start: number, target: number, rate: number, mont
 }
 
 export function goalProgress(goal: Goal, rows: Row[], bills: Bill[], ix: Accounts, today: string, extra = 0): GoalProgress {
-  const accounts = goal.accounts.map((n) => findAccount(ix, n)).filter((a): a is Account => !!a);
+  // An account counts with its pots, and a pot that's ticked as well still counts once.
+  const named = goal.accounts.map((n) => findAccount(ix, n)).filter((a): a is Account => !!a);
+  const accounts = [...new Set(named.flatMap((a) => [a, ...potsOf(a, ix.values())]))];
   const balances = accounts.map((a) => balance(a, rows, today) ?? 0);
   const saved = balances.reduce((s, b) => s + b, 0);
   const inGoal = (name: string | null): boolean => !!name && accounts.some((a) => same(a.name, name));
