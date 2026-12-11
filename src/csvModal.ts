@@ -14,7 +14,7 @@ import { C, LedgerModal, accountOptions, button, checkField, selectField, sure, 
 import { EntryModal } from "./entryModal";
 
 /** Accounts a bank sends a statement for. */
-export const checkable = (accounts: Account[]): Account[] => accounts.filter((a) => !a.closed && !a.potOf && !a.typed && a.owner !== "other" && isSetUp(a));
+export const checkable = (accounts: Account[]): Account[] => accounts.filter((a) => !a.closed && !a.potOf && !a.typed && a.owner !== "other" && a.group !== "Person" && isSetUp(a));
 
 export class CsvModal extends LedgerModal {
   private rows: string[][] = [];

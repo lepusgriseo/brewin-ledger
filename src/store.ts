@@ -18,6 +18,7 @@ import { OtherBudget, budgetAt, keepPast, readOther, setMonth } from "./budgets"
 import { BackupReport, TarFile, checkBackup } from "./backupCheck";
 import { TagBudget, readTagBudgets, setTagBudget } from "./tags";
 import { NeedKind, NeedRule, readNeeds, setNeeds } from "./needs";
+import { addNotBill, readNotBills } from "./repeats";
 import { Carried, CarryMode, CarryRule, carriedInto, readCarry, setCarry, withCarried } from "./carry";
 import { UndoStack, stepLabel, undoAction } from "./undo";
 import { ReceiptFiles } from "./receiptFiles";
@@ -44,6 +45,8 @@ export interface Data {
   carry: CarryRule[];
   /** Which categories are needs, and which wants. */
   needs: NeedRule[];
+  /** Spending that repeats but isn't a bill: not offered as one. */
+  notBills: string[];
   planned: Planned[];
   payees: Payee[];
   /** Lines and notes that couldn't be read, or name an account with no note. */
@@ -518,6 +521,7 @@ export class LedgerStore {
     let tagBudgets: TagBudget[] = [];
     let carry: CarryRule[] = [];
     let needs: NeedRule[] = [];
+    let notBills: string[] = [];
     let planned: Planned[] = [];
     let rows: Row[] = [];
     for (const [path, text] of [...this.texts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -532,6 +536,7 @@ export class LedgerStore {
         tagBudgets = readTagBudgets(text);
         carry = readCarry(text);
         needs = readNeeds(text);
+        notBills = readNotBills(text);
       }
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
@@ -566,7 +571,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, carry, needs, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -899,6 +904,16 @@ export class LedgerStore {
       this.carryMemo.months.set(month, m);
     }
     return m;
+  }
+  /** Puts the goals in this order, as one step to undo. */
+  async orderGoals(goals: Goal[]): Promise<void> {
+    for (const [i, g] of goals.entries()) if (g.order !== i + 1) await this.setProps(g.path, { order: i + 1 }, "the order of the goals");
+    this.notify();
+  }
+  /** Spending that repeats, but isn't to be offered as a bill again. */
+  async notABill(what: string): Promise<void> {
+    await this.edit(this.budgetPath, `not a bill: ${what}`, (t) => addNotBill(t, what), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
+    this.notify();
   }
   /** Budgets for one month only; `back`: that category goes back to the usual budget that month. */
   async saveMonthBudget(month: string, changes: { category: string; mine: number | null; joint: number | null; back: boolean }[]): Promise<void> {

@@ -1,5 +1,7 @@
 // Account, bill and goal notes: their properties to records and back. Pure.
 
+import type { CardDays } from "./card";
+import type { IsaKind } from "./isa";
 import { isISO, isMonth } from "./dates";
 import { Account, GROUPS, OWNERS, Owner } from "./ledger";
 import { Bill, BillKind, everyText, parseEvery, slug } from "./bills";
@@ -48,7 +50,24 @@ export function accountFrom(path: string, name: string, fm: FM): Account {
     closed: yes(fm.closed),
     checked: iso(fm.checked),
     potOf: plain(fm["pot of"]) || null,
+    card: cardFrom(g, fm),
+    payment: ["Loan", "Mortgage"].includes(g) ? toPence(fm.payment) : null,
+    units: Number.isFinite(Number(fm.units)) && Number(fm.units) > 0 ? Number(fm.units) : null,
+    paidIn: toPence(fm["paid in"]),
+    licence: plain(fm.licence) || null,
+    isa: g === "ISA" && ["cash", "stocks", "lifetime"].includes(plain(fm.isa).toLowerCase()) ? (plain(fm.isa).toLowerCase() as IsaKind) : null,
+    rates: list(fm.rates)
+      .map((v) => /^(\d{4}-\d{2}-\d{2})\s+([\d.]+)%?$/.exec(String(v).trim()))
+      .filter((m): m is RegExpExecArray => !!m && isISO(m[1]) && Number.isFinite(Number(m[2])))
+      .map((m) => ({ date: m[1], rate: Number(m[2]) }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
   };
+}
+function cardFrom(group: string, fm: FM): CardDays | null {
+  const s = Number(fm["statement day"]);
+  const p = Number(fm["payment day"]);
+  if (group !== "Credit card" || !Number.isInteger(s) || !Number.isInteger(p) || s < 1 || s > 31 || p < 1 || p > 31) return null;
+  return { statementDay: s, paymentDay: p, from: plain(fm["pays from"]) || null };
 }
 export function accountFm(a: Omit<Account, "path" | "name">): FM {
   return {
@@ -59,10 +78,16 @@ export function accountFm(a: Omit<Account, "path" | "name">): FM {
     balance: a.typed ? "typed" : "entries",
     ...(a.typed ? { values: a.values.map((v) => `${v.date} ${plainMoney(v.amount)}`) } : { "opening balance": a.opening === null ? null : asNumber(a.opening), "opening date": a.openingDate }),
     rate: a.rate || null,
+    ...(["Loan", "Mortgage"].includes(a.group) ? { payment: a.payment ? asNumber(a.payment) : null } : {}),
+    ...(a.typed ? { units: a.units || null, "paid in": a.paidIn === null || a.paidIn === undefined ? null : asNumber(a.paidIn) } : {}),
+    ...(a.group === "ISA" ? { isa: a.isa ?? null } : {}),
+    licence: a.licence || null,
+    rates: a.rates?.length ? a.rates.map((r) => `${r.date} ${r.rate}`) : null,
     spendable: a.spendable,
     ...(a.closed ? { closed: true } : {}),
     ...(a.checked ? { checked: a.checked } : {}),
     "pot of": link(a.potOf),
+    ...(a.group === "Credit card" ? { "statement day": a.card?.statementDay ?? null, "payment day": a.card?.paymentDay ?? null, "pays from": link(a.card?.from ?? null) } : {}),
   };
 }
 
@@ -98,6 +123,8 @@ export function billFrom(path: string, name: string, fm: FM): { bill: Bill | nul
       key: plain(fm.key) || slug(name),
       details: typeof fm.details === "string" && fm.details.trim() ? fm.details.trim() : null,
       setAside: plain(fm["set aside"]) || null,
+      renews: iso(fm.renews),
+      trial: yes(fm.trial),
     },
   };
 }
@@ -120,6 +147,8 @@ export function billFm(b: Omit<Bill, "path" | "name">): FM {
     key: b.key,
     details: b.details,
     "set aside": b.setAside ? link(b.setAside) : null,
+    renews: b.renews ?? null,
+    trial: b.trial && b.renews ? true : null,
   };
 }
 
@@ -127,11 +156,22 @@ export function billFm(b: Omit<Bill, "path" | "name">): FM {
 
 export function goalFrom(path: string, name: string, fm: FM): { goal: Goal | null; why: string | null } {
   const target = toPence(fm.target);
-  if (target === null || target <= 0) return { goal: null, why: "no target" };
+  const months = Number(fm.months) > 0 ? Number(fm.months) : null;
+  if ((target === null || target <= 0) && !months) return { goal: null, why: "no target" };
   const by = plain(fm.by);
-  return { why: null, goal: { path, name, target, by: isISO(by) || isMonth(by) ? by : null, accounts: list(fm.accounts).map(plain).filter(Boolean), active: fm.active === undefined || fm.active === null ? true : yes(fm.active) } };
+  const order = Number.isFinite(Number(fm.order)) && fm.order !== null && fm.order !== undefined && fm.order !== "" ? Number(fm.order) : null;
+  return {
+    why: null,
+    goal: {
+      path, name, target: target ?? 0, by: isISO(by) || isMonth(by) ? by : null, accounts: list(fm.accounts).map(plain).filter(Boolean),
+      active: fm.active === undefined || fm.active === null ? true : yes(fm.active), done: iso(fm.done), order, months,
+    },
+  };
 }
-export const goalFm = (g: Omit<Goal, "path" | "name">): FM => ({ type: "ledger-goal", target: asNumber(g.target), by: g.by, accounts: g.accounts.map((a) => `[[${a}]]`), ...(g.active ? {} : { active: false }) });
+export const goalFm = (g: Omit<Goal, "path" | "name">): FM => ({
+  type: "ledger-goal", target: asNumber(g.target), by: g.by, accounts: g.accounts.map((a) => `[[${a}]]`), active: g.active ? null : false,
+  done: g.done ?? null, order: g.order ?? null, months: g.months ?? null,
+});
 
 /** Lays new properties over a note's own: others stay, and an empty one is only written over a key that's there. */
 export function merge(fm: FM, next: FM): void {

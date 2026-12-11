@@ -2,8 +2,8 @@
 
 import { addMonths, monthOf, monthsBetween } from "./dates";
 import { Bill, monthly } from "./bills";
-import { Account, Accounts, balance, findAccount, potsOf } from "./ledger";
-import { Row, same } from "./table";
+import { Account, Accounts, balance, findAccount, monthSummary, potsOf } from "./ledger";
+import { Category, Row, same } from "./table";
 
 export interface Goal {
   path: string;
@@ -13,8 +13,21 @@ export interface Goal {
   /** When you want it by: a month or a date. */
   by: string | null;
   accounts: string[];
+  /** False: paused. */
   active: boolean;
+  /** The day it was marked finished. */
+  done?: string | null;
+  /** Its place among the goals, first first. */
+  order?: number | null;
+  /** A target of so many months of spending, such as an emergency fund; `target` then follows it. */
+  months?: number | null;
 }
+
+/** First by the order given, then by name; finished ones last. */
+export const sortGoals = (goals: Goal[]): Goal[] =>
+  [...goals].sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name));
+/** The target: a figure, or so many months of `perMonth` spending. */
+export const targetOf = (g: Goal, perMonth: number): number => (g.months && perMonth > 0 ? Math.round(g.months * perMonth) : g.target);
 
 export interface GoalProgress {
   goal: Goal;
@@ -87,4 +100,10 @@ export function goalProgress(goal: Goal, rows: Row[], bills: Bill[], ix: Account
     needed: left === null ? null : neededPerMonth(saved, goal.target, rate, left),
     onTrack: left === null ? null : n !== null && n <= Math.max(0, left),
   };
+}
+
+/** What a month usually costs: all spending, bills included, averaged over the last full months logged. */
+export function monthlySpending(months: string[], rows: Row[], ix: Accounts, cats: Category[]): number {
+  if (!months.length) return 0;
+  return Math.round(months.reduce((s, m) => s + monthSummary(m, "mine", rows, ix, cats).spent, 0) / months.length);
 }

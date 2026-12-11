@@ -6,12 +6,17 @@
 // you settle up). A credit card purchase counts the day you buy. A refund makes its category smaller.
 
 import { addDays, addMonths, monthEnd, monthOf, monthsBetween } from "./dates";
+import type { CardDays } from "./card";
+import type { Rate } from "./interest";
+import type { IsaKind } from "./isa";
 import { Category, Row, mainOf, same } from "./table";
 
 export type Owner = "me" | "joint" | "other";
 export const OWNERS: Owner[] = ["me", "joint", "other"];
 export const OWNER_LABEL: Record<Owner, string> = { me: "Mine", joint: "Joint", other: "Someone else's" };
-export const GROUPS = ["Current", "Pot", "Savings", "ISA", "Credit card", "Investment", "Other"];
+export const GROUPS = ["Current", "Pot", "Savings", "ISA", "Credit card", "Loan", "Mortgage", "Investment", "Pension", "Person", "Other"];
+/** Someone you've lent money to or borrowed from: what they owe you is its balance, a minus when you owe them. */
+export const PERSON = "Person";
 
 export interface Account {
   path: string;
@@ -34,6 +39,20 @@ export interface Account {
   checked: string | null;
   /** The account this is a pot in. Its money is kept here, and the parent's own balance is what's in no pot. */
   potOf: string | null;
+  /** A credit card's statement and payment days. */
+  card?: CardDays | null;
+  /** Past interest rates, oldest first; `rate` is the one now. */
+  rates?: Rate[];
+  /** A loan's monthly payment, when no regular transfer pays it. */
+  payment?: number | null;
+  /** Units held, for an account valued by price per unit. */
+  units?: number | null;
+  /** What was put in at the start, when the first value typed already had growth in it. */
+  paidIn?: number | null;
+  /** An ISA's kind, when it isn't the one guessed. */
+  isa?: IsaKind | null;
+  /** The banking licence it's under, when the brand shares one with another bank. */
+  licence?: string | null;
 }
 
 export const JOINT = "Joint";

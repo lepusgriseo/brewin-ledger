@@ -2,28 +2,63 @@
 
 import { App, Notice } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNERS, OWNER_LABEL, Owner, accountEntries, balance, canSplit, findAccount, inPots, isSetUp, potsOf, startOf, whole } from "./ledger";
+import { Account, GROUPS, OWNERS, PERSON, OWNER_LABEL, Owner, accountEntries, balance, canSplit, findAccount, inPots, isSetUp, potsOf, startOf, whole } from "./ledger";
 import { BILL_KIND_LABEL, RHYTHMS, Bill, BillKind, everyLabel, everyText, history, nextDate, parseEvery, slug } from "./bills";
 import { Goal } from "./goals";
 import { accountFm, billFm, goalFm } from "./records";
 import { Category, Kind, Planned, same } from "./table";
 import { money, plainMoney, toPence } from "./money";
-import { isISO, niceDate, todayISO } from "./dates";
+import { isISO, monthName, niceDate, todayISO } from "./dates";
 import { LedgerStore } from "./store";
 import { EntryModal } from "./entryModal";
 import { CsvModal, checkable } from "./csvModal";
 import { CARRY_WORDS, CarryMode } from "./carry";
 import { needsSettingAside } from "./setaside";
+import { cardDue } from "./card";
+import { withRate } from "./interest";
+import { LoanState, isDebt, isLoan, loanState, overpay } from "./loan";
+import { fromUnits, growthOf } from "./invest";
+import { monthlySpending } from "./goals";
+import { averageMonths } from "./forecast";
+import { ISA_KINDS, IsaKind } from "./isa";
+import { renewalTask } from "./renewals";
+import { plannerApi } from "./planner";
 import { NeedKind } from "./needs";
-import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, potLabel, readMoney, segments, selectField, sure, tappable, textField } from "./ui";
+import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, chip, iconButton, potLabel, readMoney, segments, selectField, sure, tappable, textField } from "./ui";
 
 /** What you owe on a card is typed as a plain figure and kept as a minus. */
 export const isCard = (group: string): boolean => group === "Credit card";
 
 export class AccountModal extends LedgerModal {
-  constructor(app: App, private plugin: BrewinLedgerPlugin, private account: Account | null) {
-    super(app, account?.name ?? "New account");
+  constructor(app: App, private plugin: BrewinLedgerPlugin, private account: Account | null, private preset = "") {
+    super(app, account?.name ?? (preset === PERSON ? "New person" : "New account"));
   }
+  /** A loan: what's left, the next payment split, when it ends, and what paying more saves. */
+  private drawLoan(box: HTMLElement, s: LoanState, extra: number): void {
+    const cur = (p: number) => money(p, this.plugin.settings.currency);
+    box.empty();
+    box.createDiv({ cls: C("card-title"), text: "Paying it off" });
+    const line = (k: string, v: string) => {
+      const r = box.createDiv({ cls: C("row") });
+      r.createDiv({ cls: C("grow"), text: k });
+      r.createDiv({ cls: C("num"), text: v });
+    };
+    line("Left to pay", cur(s.owed));
+    if (!s.payment) return void box.createDiv({ cls: C("muted"), text: "Add a regular transfer into it, or type its monthly payment below, to see when it's paid off." });
+    line(`A month${s.fromBills ? ", from regular transfers" : ""}`, cur(s.payment));
+    line("Next payment", `${cur(s.plan.first.interest)} interest · ${cur(s.plan.first.capital)} off`);
+    if (s.plan.months === null) return void box.createDiv({ cls: [C("callout"), "is-over"], text: "The payment doesn't cover the interest, so it never gets paid off." });
+    line("Paid off", s.ends ? `${monthName(s.ends)} (${s.plan.months} months)` : "");
+    line("Interest still to pay", cur(s.plan.interest));
+    if (!s.rate) box.createDiv({ cls: C("muted"), text: "No interest rate set: add it below to see the interest." });
+    box.createDiv({ cls: C("muted"), text: "Now and then, type what the lender says is owed: the difference goes in as an Adjustment." });
+    const chips = box.createDiv({ cls: C("chips") });
+    chips.setAttr("aria-label", "Pay more each month");
+    for (const v of [0, 5000, 10000, 20000, 50000]) chip(chips, v ? `+${cur(v)}` : "As now", extra === v, () => this.drawLoan(box, s, v));
+    const o = extra ? overpay(s, extra) : null;
+    if (o) box.createDiv({ cls: C("muted"), text: `${cur(extra)} more a month: paid off ${o.monthsSooner} month${o.monthsSooner === 1 ? "" : "s"} sooner, with ${cur(o.saved)} less interest. Nothing is changed.` });
+  }
+
   private drawEntries(box: HTMLElement, a: Account, hasPots: boolean, limit: number): void {
     box.empty();
     accountEntriesCard(box, this.plugin, a, hasPots, limit, () => this.close(), (n) => this.drawEntries(box, a, hasPots, n));
@@ -48,11 +83,17 @@ export class AccountModal extends LedgerModal {
     if (a && ready && now !== null) {
       el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
       const box = el.createDiv({ cls: C("card") });
-      const sign = isCard(a.group) ? -1 : 1;
+      const sign = isDebt(a.group) ? -1 : 1;
       box.createDiv({ cls: C("card-title"), text: a.typed ? "What's it worth now?" : "Does this match the bank?" });
       box.createDiv({ cls: C("muted"), text: a.typed ? `Last typed ${niceDate(a.values[a.values.length - 1].date)}.` : `${a.checked ? `Last checked ${niceDate(a.checked)}. ` : ""}Any difference is added as an Adjustment, so you can see it.${pots.length ? " Type the whole amount, pots included." : a.potOf ? " To put money in or take it out, use Move money." : ""}` });
       const line = box.createDiv({ cls: C("inline") });
-      const actual = textField(line, isCard(a.group) ? "Owed on the card today" : "Balance today", "", { money: true, placeholder: plainMoney(now * sign) });
+      const actual = textField(line, isCard(a.group) ? "Owed on the card today" : isDebt(a.group) ? "Owed today" : a.group === PERSON ? "What they owe you today (minus: you owe them)" : a.typed ? "Worth today" : "Balance today", "", { money: true, placeholder: plainMoney(now * sign) });
+      // Held in units: the price per unit gives the worth.
+      const price = a.typed && a.units ? textField(line, `Or price per unit (${a.units} units)`, "", { money: true, placeholder: "0.00" }) : null;
+      price?.addEventListener("input", () => {
+        const p = toPence(price.value);
+        actual.value = p === null || !a.units ? "" : plainMoney(fromUnits(a.units, p));
+      });
       button(line, a.typed ? "Update" : "Check", {
         on: () => void this.run(async () => {
           const v = readMoney(actual);
@@ -67,6 +108,19 @@ export class AccountModal extends LedgerModal {
       });
     }
 
+    const g = a && ready ? growthOf(a, rows, today) : null;
+    if (a && g && g.paidIn > 0) {
+      const box = el.createDiv({ cls: C("card") });
+      box.createDiv({ cls: C("card-title"), text: "Paid in and growth" });
+      const line = (k: string, v: string) => {
+        const r = box.createDiv({ cls: C("row") });
+        r.createDiv({ cls: C("grow"), text: k });
+        r.createDiv({ cls: C("num"), text: v });
+      };
+      line("Paid in", money(g.paidIn, settings.currency));
+      line(g.growth >= 0 ? "Growth" : "Fallen", `${g.growth >= 0 ? "+" : "−"}${money(Math.abs(g.growth), settings.currency)}${g.pct === null ? "" : ` (${g.pct >= 0 ? "+" : ""}${g.pct}%)`}`);
+      box.createDiv({ cls: C("muted"), text: "Paid in is the first value typed, or the figure below, plus money moved in since, less money taken out." });
+    }
     if (a && pots.length) {
       const box = el.createDiv({ cls: C("card") });
       box.createDiv({ cls: C("card-title"), text: "Pots" });
@@ -78,6 +132,23 @@ export class AccountModal extends LedgerModal {
       };
       for (const p of pots.filter((x) => !x.closed || balance(x, rows, today))) row(p.name, balance(p, rows, today), () => reopen(new AccountModal(this.app, this.plugin, p)));
       row("Not in a pot", balance(a, rows, today));
+    }
+    const ls = a && ready && isLoan(a.group) ? loanState(a, rows, store.data().bills, today) : null;
+    if (a && ls) this.drawLoan(el.createDiv({ cls: C("card") }), ls, 0);
+    const cd = a?.card && ready ? cardDue(a, a.card, rows, today) : null;
+    if (a && cd) {
+      const box = el.createDiv({ cls: C("card") });
+      box.createDiv({ cls: C("card-title"), text: `Statement of ${niceDate(cd.statement, today)}` });
+      const line = (k: string, v: string) => {
+        const r = box.createDiv({ cls: C("row") });
+        r.createDiv({ cls: C("grow"), text: k });
+        r.createDiv({ cls: C("num"), text: v });
+      };
+      line("Owed on it", money(cd.owed, settings.currency));
+      if (cd.paid) line("Paid since", money(cd.paid, settings.currency));
+      line(cd.left ? `To pay by ${niceDate(cd.due, today)}` : "Paid", cd.left ? money(cd.left, settings.currency) : "✓");
+      box.createDiv({ cls: C("muted"), text: `${money(cd.next.soFar, settings.currency)} on the next one so far, made up on ${niceDate(cd.next.statement, today)} and due ${niceDate(cd.next.due, today)}.` });
+      if (cd.left && a.card?.from) button(box, `Pay ${money(cd.left, settings.currency)} from ${a.card.from}`, { icon: "arrow-right-left", on: () => reopen(new EntryModal(this.app, this.plugin, null, { move: true, account: a.card!.from!, to: a.name, amount: cd.left, what: "Card payment" })) });
     }
     if (a && ready) this.drawEntries(el.createDiv({ cls: C("card") }), a, pots.length > 0, 10);
     if (a && !a.closed) {
@@ -94,17 +165,28 @@ export class AccountModal extends LedgerModal {
     const part = a && (a.potOf || parents.length) ? selectField(form, "Part of", [["", "Nothing: its own account"], ...parents.map((x): [string, string] => [x.name, x.name])], a.potOf ?? "") : null;
     const partHint = el.createDiv({ cls: [C("muted"), "is-hidden"] });
     const bank = textField(form, "Bank (optional)", a?.bank ?? "");
-    const group = selectField(form, "Group", GROUPS.map((g) => [g, g]), a?.group ?? "Current");
+    const licence = textField(form, "Banking licence, if shared (optional)", a?.licence ?? "", { placeholder: "The bank it's a brand of" });
+    const group = selectField(form, "Group", GROUPS.map((g) => [g, g]), a?.group ?? (this.preset || "Current"));
     const owner = selectField(form, "Whose", OWNERS.map((o) => [o, OWNER_LABEL[o]]), a?.owner ?? "me");
     const typed = selectField(form, "Balance", [["entries", "From entries"], ["typed", "Typed in"]], a?.typed ? "typed" : "entries");
+    const pastRates = a?.rates?.length ? [...a.rates].reverse() : [];
     const rate = textField(form, "Interest, % a year", a?.rate && a.rate !== findAccount(store.data().ix, a.potOf)?.rate ? String(a.rate) : "", { money: true });
-    const opening = textField(form, "", a?.opening === null || a?.opening === undefined ? "" : plainMoney(isCard(a.group) ? -a.opening : a.opening), { money: true });
+    const opening = textField(form, "", a?.opening === null || a?.opening === undefined ? "" : plainMoney(isDebt(a.group) ? -a.opening : a.opening), { money: true });
     const openLabel = opening.parentElement!.querySelector("span")!;
     const openingDate = textField(form, "On", a?.openingDate ?? today, { type: "date" });
+    const isa = selectField(form, "Kind of ISA", (Object.keys(ISA_KINDS) as IsaKind[]).map((k) => [k, ISA_KINDS[k]]), a?.isa ?? (a?.typed ? "stocks" : "cash"));
+    const units = textField(form, "Units held (optional)", a?.units ? String(a.units) : "", { money: true });
+    const paidIn = textField(form, "Paid in at the start (optional)", a?.paidIn === null || a?.paidIn === undefined ? "" : plainMoney(a.paidIn), { money: true, placeholder: "The first value" });
+    const pay = textField(form, "Monthly payment", a?.payment ? plainMoney(a.payment) : "", { money: true, placeholder: "From a regular transfer" });
+    const sDay = textField(form, "Statement day", a?.card ? String(a.card.statementDay) : "", { placeholder: "e.g. 3" });
+    const pDay = textField(form, "Payment due day", a?.card ? String(a.card.paymentDay) : "", { placeholder: "e.g. 28" });
+    const payFrom = selectField(form, "Paid from", [["", "Not set"], ...accountOptions(all.filter((x) => x !== a && !x.potOf && x.group !== "Credit card"), a?.card?.from ?? "")], a?.card?.from ?? "");
+    for (const i of [sDay, pDay]) i.inputMode = "numeric";
+    if (pastRates.length > 1) el.createDiv({ cls: C("muted"), text: `Rates kept: ${pastRates.map((r) => `${r.rate}% from ${niceDate(r.date, today)}`).join(" · ")}. A change counts from today.` });
     const spendable = checkField(el, "Everyday money", a ? a.spendable : true, "Counts in the balance on the Ahead tab. Leave off for savings.");
     const closed = a ? checkField(el, "Closed", a.closed, a.potOf ? `Kept for its history. What's left in it goes back to ${a.potOf}.` : "Kept for its history, but not offered for new entries.") : null;
     const sync = () => {
-      openLabel.textContent = typed.value === "typed" ? "Worth now" : isCard(group.value) ? "Owed when you started" : "Balance when you started";
+      openLabel.textContent = typed.value === "typed" ? "Worth now" : isDebt(group.value) ? "Owed when you started" : group.value === PERSON ? "They owe you (minus: you owe them)" : "Balance when you started";
       const pot = !!part?.value;
       for (const i of [bank, group, owner, typed]) i.parentElement!.toggleClass("is-hidden", pot);
       partHint.toggleClass("is-hidden", !pot || part!.value === a?.potOf);
@@ -112,6 +194,18 @@ export class AccountModal extends LedgerModal {
       rate.placeholder = pot ? String(findAccount(store.data().ix, part!.value)?.rate || "") : "";
       // A typed account that's going already is updated in the box above.
       for (const i of [opening, openingDate]) i.parentElement!.toggleClass("is-hidden", typed.value === "typed" && ready && !!a?.typed);
+      for (const i of [sDay, pDay, payFrom]) i.parentElement!.toggleClass("is-hidden", !isCard(group.value) || pot);
+      pay.parentElement!.toggleClass("is-hidden", !isLoan(group.value) || pot);
+      for (const i of [units, paidIn]) i.parentElement!.toggleClass("is-hidden", typed.value !== "typed" || pot);
+      isa.parentElement!.toggleClass("is-hidden", group.value !== "ISA" || pot);
+      licence.parentElement!.toggleClass("is-hidden", pot || isDebt(group.value) || ["Investment", "Pension", PERSON].includes(group.value));
+      // Someone you lend to: no bank, no interest, and not money to spend.
+      const person = group.value === PERSON;
+      for (const i of [bank, typed, rate]) if (person) i.parentElement!.addClass("is-hidden");
+      if (!pot) for (const i of [bank, typed]) if (!person) i.parentElement!.removeClass("is-hidden");
+      if (!person) rate.parentElement!.removeClass("is-hidden");
+      spendable.parentElement?.toggleClass("is-hidden", person);
+      if (person) spendable.checked = false;
     };
     group.addEventListener("change", () => {
       if (!a) spendable.checked = ["Current", "Credit card"].includes(group.value);
@@ -129,14 +223,29 @@ export class AccountModal extends LedgerModal {
           const isTyped = typed.value === "typed";
           const o = readMoney(opening, "an amount", true);
           if (o === null && opening.value.trim()) return false;
-          const signed = o === null ? null : isCard(group.value) && !isTyped ? -o : o;
+          const signed = o === null ? null : isDebt(group.value) && !isTyped ? -o : o;
           const date = isISO(openingDate.value) ? openingDate.value : today;
           const next: Account = {
             path: a?.path ?? "", name: name.value.trim(), bank: bank.value.trim(), group: group.value, owner: owner.value as Owner,
             typed: isTyped, values: isTyped ? (a?.typed && a.values.length ? a.values : signed === null ? [] : [{ date, amount: signed }]) : [],
             opening: isTyped ? null : signed, openingDate: isTyped || signed === null ? null : date,
             rate: Number(rate.value.replace("%", "")) || 0, spendable: spendable.checked, closed: closed?.checked ?? false, checked: a?.checked ?? null, potOf: part?.value || null,
+            card: null,
+            isa: group.value === "ISA" ? (isa.value as IsaKind) : null,
+            licence: licence.value.trim() || null,
+            units: isTyped && Number(units.value) > 0 ? Number(units.value) : null,
+            paidIn: isTyped && paidIn.value.trim() ? toPence(paidIn.value) : null,
+            payment: isLoan(group.value) && pay.value.trim() ? Math.abs(toPence(pay.value) ?? 0) || null : null,
+            rates: a ? withRate(a, Number(rate.value.replace("%", "")) || 0, today) : [],
           };
+          if (isCard(group.value)) {
+            const day = (i: HTMLInputElement) => (i.value.trim() ? Number(i.value.trim()) : null);
+            const s = day(sDay);
+            const p = day(pDay);
+            const bad = [s, p].some((x) => x !== null && (!Number.isInteger(x) || x < 1 || x > 31));
+            if (bad || (s === null) !== (p === null)) return void new Notice("Give both days as a number from 1 to 31, or neither."), false;
+            next.card = s !== null && p !== null ? { statementDay: s, paymentDay: p, from: payFrom.value || null } : null;
+          }
           if (a && next.closed && !a.closed && pots.some((p) => !p.closed)) return void new Notice("Close its pots first."), false;
           if (!a) await store.createNote("accounts", next.name, accountFm(next));
           else {
@@ -290,7 +399,17 @@ export class BillModal extends LedgerModal {
     const showAside = () => aside?.parentElement?.toggleClass("is-hidden", !needsSettingAside({ kind: "bill", active: true, every: parseEvery(every.value)! }));
     every.addEventListener("change", showAside);
     showAside();
+    const renews = this.kind === "bill" ? textField(form, "Contract or trial ends (optional)", b?.renews ?? "", { type: "date" }) : null;
     const varies = checkField(el, "The amount varies", b?.varies ?? false, "Each posting asks you to check it.");
+    const trial = renews ? checkField(el, "It's a free trial", b?.trial ?? false, "Warned a week before it starts charging, rather than a month before a contract ends.") : null;
+    const planner = renews ? plannerApi(this.app) : null;
+    const remind = planner ? checkField(el, "Remind me in Brewin Planner", false, "The task says only that something in the Ledger needs a look, not which bill: Planner tasks are kept in git.") : null;
+    const showEnd = () => {
+      for (const c of [trial, remind]) c?.parentElement?.toggleClass("is-hidden", !isISO(renews?.value ?? ""));
+    };
+    renews?.addEventListener("input", showEnd);
+    renews?.addEventListener("change", showEnd);
+    showEnd();
     const joint = this.kind === "bill" && d.accounts.some((a) => a.owner === "joint") ? checkField(el, "For joint", b?.forJoint ?? false, "Paid from your account, and the joint account pays you back.") : null;
     const on = b && (b.active || b.lastPosted) ? checkField(el, "Active", b.active, "Off: nothing is posted, and it isn't in the months ahead.") : null;
 
@@ -323,6 +442,8 @@ export class BillModal extends LedgerModal {
             ends: isISO(ends.value) ? ends.value : null, weekend: weekend.value as Bill["weekend"], account: account.value, to: to?.value || null, category: category?.value ?? "",
             forJoint: joint?.checked ?? false, varies: varies.checked, active, key: b?.key ?? slug(name.value), details: b?.details ?? null,
             setAside: aside && !aside.parentElement?.hasClass("is-hidden") ? aside.value || null : null,
+            renews: renews && isISO(renews.value) ? renews.value : null,
+            trial: !!trial?.checked && !!renews && isISO(renews.value),
             // New, moved or started again: nothing from before today is posted.
             lastPosted: moved || (active && !b?.active) ? LedgerStore.freshStart(today) : (b?.lastPosted ?? null),
           };
@@ -334,6 +455,7 @@ export class BillModal extends LedgerModal {
             await store.updateNote(b.path, billFm(record), `edit ${b.name}`);
             await store.renameNote(b.path, record.name);
           }
+          if (remind?.checked && planner && record.renews) await planner.addTask(renewalTask({ date: record.renews, trial: !!record.trial }, today));
           await this.plugin.postDue();
           return true;
         },
@@ -354,20 +476,38 @@ export class GoalModal extends LedgerModal {
     const el = this.contentEl;
     const form = el.createDiv({ cls: C("form") });
     const name = textField(form, "Name", g?.name ?? "", { placeholder: "Emergency fund" });
-    const target = textField(form, "Target", g ? plainMoney(g.target) : "", { money: true, placeholder: "0.00" });
+    const target = textField(form, "Target", g && !g.months ? plainMoney(g.target) : "", { money: true, placeholder: "0.00" });
+    const today = todayISO();
+    const perMonth = monthlySpending(averageMonths(d.rows, today), d.rows, d.ix, d.cats);
+    const months = textField(form, "Or months of spending", g?.months ? String(g.months) : "", { money: true, placeholder: "e.g. 3" });
+    const hint = el.createDiv({ cls: C("muted") });
+    const showHint = () => {
+      const n = Number(months.value);
+      hint.setText(n > 0 ? (perMonth ? `${n} × ${money(perMonth, this.plugin.settings.currency)}, what a month usually costs = ${money(Math.round(n * perMonth), this.plugin.settings.currency)}. It follows your spending.` : "Log a full month first, so there's a month of spending to go by.") : "An emergency fund is often 3 to 6 months of spending.");
+    };
+    months.addEventListener("input", showHint);
+    showHint();
     const by = textField(form, "By (optional)", g?.by?.slice(0, 7) ?? "", { type: "month", placeholder: "YYYY-MM" });
     el.createDiv({ cls: C("field-label"), text: "Saved in" });
+    const paused = g ? checkField(el, "Paused", !g.active && !g.done, "Not in the months ahead until you start it again.") : null;
+    const finished = g ? checkField(el, "Finished", !!g.done, g.done ? `Since ${niceDate(g.done, today)}.` : "Kept, under Finished.") : null;
     const boxes = d.accounts.filter((a) => a.owner === "me" && (!a.closed || g?.accounts.some((n) => same(n, a.name)))).map((a) => ({ a, box: checkField(el, potLabel(a), !!g?.accounts.some((n) => same(n, a.name)), potsOf(a, d.accounts).length ? "With all its pots." : "") }));
     this.foot(
       {
         text: "Save",
         act: async () => {
-          const t = readMoney(target);
+          const n = Number(months.value) > 0 ? Number(months.value) : null;
+          const t = n && perMonth ? Math.round(n * perMonth) : readMoney(target);
           if (t === null) return false;
           if (!name.value.trim() || t <= 0) return void new Notice("A goal needs a name and a target."), false;
           const when = by.value.trim();
           if (when && !/^\d{4}-(0[1-9]|1[0-2])$/.test(when)) return void new Notice("Write the month as YYYY-MM, like 2027-06."), false;
-          const next: Goal = { path: "", name: name.value.trim(), target: t, by: when || null, accounts: boxes.filter((x) => x.box.checked).map((x) => x.a.name), active: g?.active ?? true };
+          const done = finished?.checked ? (g?.done ?? today) : null;
+          const next: Goal = {
+            path: "", name: name.value.trim(), target: t, by: when || null, accounts: boxes.filter((x) => x.box.checked).map((x) => x.a.name),
+            active: done ? false : !paused?.checked, done, // Numbered once the goals have an order; until then they go by name.
+            order: g?.order ?? (d.goals.some((x) => x.order != null) ? Math.max(0, ...d.goals.map((x) => x.order ?? 0)) + 1 : null), months: n,
+          };
           if (!next.accounts.length) return void new Notice("Tick at least one account it's saved in."), false;
           if (!g) await store.createNote("goals", next.name, goalFm(next));
           else {
@@ -518,7 +658,7 @@ export class SetupModal extends LedgerModal {
       const row = el.createDiv({ cls: C("setup-row") });
       const split = potsOf(a, store.data().accounts).length > 0;
       row.createDiv({ cls: C("card-title"), text: potLabel(a) });
-      const amount = textField(row, isCard(a.group) ? "Owed today" : split ? "Today, with its pots" : a.typed ? "Worth today" : "Balance today", "", { money: true, placeholder: "0.00" });
+      const amount = textField(row, isDebt(a.group) ? "Owed today" : split ? "Today, with its pots" : a.typed ? "Worth today" : "Balance today", "", { money: true, placeholder: "0.00" });
       const owner = selectField(row, "Whose", OWNERS.map((o) => [o, OWNER_LABEL[o]]), a.owner);
       const item = { a, amount, owner, el: row };
       if (!split) iconButton(row, "trash-2", `Remove ${a.name}`, () => void sure(this.app, `Remove ${a.name}?`).then(async (yes) => {
@@ -537,7 +677,7 @@ export class SetupModal extends LedgerModal {
         const v = toPence(r.amount.value);
         const owner = r.owner.value as Owner;
         if (v === null && owner === r.a.owner) continue;
-        const signed = v === null ? null : isCard(r.a.group) ? -v : v;
+        const signed = v === null ? null : isDebt(r.a.group) ? -v : v;
         const { accounts, rows: entries } = store.data();
         const start = signed === null ? null : startOf(r.a, signed - inPots(r.a, accounts, entries, today), entries, today);
         const next: Account = { ...r.a, owner, ...(start === null ? {} : r.a.typed ? { values: [{ date: today, amount: start }] } : { opening: start, openingDate: today }) };

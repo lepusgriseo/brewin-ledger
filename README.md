@@ -25,8 +25,13 @@ It only records. It never moves real money.
 - [**Budgets that bend**](#budgets-that-bend): what's left carries into next month, or a different budget for
   December alone.
 - [**Needs, wants, kept**](#needs-wants-kept) against 50/30/20, with a savings rate.
-- [**Worth**](#worth): accounts, net worth and goals.
-- [**Ahead**](#ahead): the next 12 months.
+- [**Worth**](#worth): accounts, net worth and goals, with what you can reach now kept apart from what's invested.
+- [**Loans, cards and investments**](#loans-cards-and-investments): when a loan is paid off, what a card statement
+  wants, and what an investment has grown by.
+- [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
+- [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
+- [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
+  before pay day.
 - [**Search**](#search) every entry, in every month, and change several at once.
 - [**Tags**](#tags) for a trip or a house move, with a total and a budget.
 - [**Weekly money check**](#weekly-money-check): about two minutes on a Sunday.
@@ -94,6 +99,10 @@ prices went up.
   date.
 - A bill dated the 31st falls on the last day of a shorter month.
 - If two devices post the same bill, it counts once. A posting you delete doesn't come back.
+- **Contracts and free trials:** give a bill the day it ends. The Ledger warns a month before a contract ends and
+  a week before a trial starts charging. A Brewin Planner reminder can be added; it doesn't name the bill.
+- **Looks like a bill:** something you log by hand on a steady rhythm, for about the same amount, is offered as a
+  bill. *Not a bill* stops it being offered.
 - **Set aside:** a bill that comes less often than every two months, such as car insurance, shows what to put by
   each month and what should be there already. Pick a pot in *Set aside in* and the Bills tab says whether it holds
   enough.
@@ -180,6 +189,55 @@ Your accounts by group, net worth over time, and when you'll reach your goals.
 - **Balance check:** type what the bank says. Any difference is added as an *Adjustment* you can see.
 - Open an account to see its entries, with the balance after each.
 - An account with a typed value changes when you move money in or out, until you type the next value.
+- The net worth line splits into what you can reach now, invested, pensions, lent and owed.
+- **Goals** can be paused, marked finished, and put in order with the arrows. A target can be *months of
+  spending* instead of a figure: it follows what a month usually costs.
+- **What you own** (off by default): one line with what Brewin Inventory says you paid for what you own. It isn't
+  added to net worth.
+- Changing an account's interest rate keeps the old one, with the day it changed.
+
+</details>
+
+### Loans, cards and investments
+
+Owed money and invested money, each with what matters about it.
+
+<details><summary>More</summary>
+
+- **Loans and mortgages** (groups *Loan* and *Mortgage*): what's left, how the next payment splits between
+  interest and what's owed, the month it's paid off, and what paying more each month saves. The payment is the
+  regular transfers into it, or the figure typed on the account.
+- **Credit cards:** give the statement day, the day payment is due and where it's paid from. The card shows what
+  the last statement wants and what's been paid since; the Month tab says when it's due within a week, and Ahead
+  lists the payments to come.
+- **Investments and pensions:** a typed account can hold units, so the price per unit gives its worth. It shows
+  what was paid in against how it has grown.
+
+</details>
+
+### ISA allowance and deposit protection
+
+What's gone into your ISAs this tax year, and your cash per bank against what's protected.
+
+<details><summary>More</summary>
+
+- **ISA allowance:** money moved into ISAs from outside them between 6 April and 5 April, against the allowance,
+  the cash ISA limit and the Lifetime ISA limit. Interest, growth and moves between ISAs don't count; taking money
+  out doesn't give allowance back.
+- The limits are settings, because the rules change.
+- **Deposit protection:** cash per banking licence against the limit per person, a joint account counting half.
+  Brands that share a licence are put together with *Banking licence, if shared* on the account.
+
+</details>
+
+### Lent and borrowed
+
+Someone you lend to, or borrow from, is an account in the group *Person*.
+
+<details><summary>More</summary>
+
+- Its balance is what they owe you, or a minus when you owe them.
+- *Lend* and *Settle* are moves, so they're neither spending nor income and net worth doesn't change.
 
 </details>
 
@@ -187,6 +245,17 @@ Your accounts by group, net worth over time, and when you'll reach your goals.
 
 The next 12 months of income, bills, planned costs and everyday spending, with the lowest point. Try "what if I
 saved more" without changing anything.
+
+<details><summary>More</summary>
+
+- **Savings and pots:** what each will hold in a year, with the regular transfers in and the interest at today's
+  rate.
+- **Card payments** still to come, from the last statement and the next one so far.
+- **Running short:** an account you spend from that will dip below zero before pay comes in, with the bills still
+  to come and an ordinary week's spending, is flagged on the Month tab with *Move money*.
+- What-if saving goes to your first goal.
+
+</details>
 
 ### Search
 
@@ -312,7 +381,7 @@ of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 ## Settings
 
 The folder, a note that new ones link up to, the currency, whether bills post themselves, a habit to tick, the
-needs/wants/kept split, the password (with how
+needs/wants/kept split, the ISA and deposit protection limits, the What you own line, the password (with how
 soon it locks, and a test of the recovery code), and on a computer a test of the latest backup.
 
 ---
@@ -332,12 +401,14 @@ All in one folder (`Ledger` by default).
 | `Bills/*.md` | one per bill, income or regular transfer |
 | `Goals/*.md` | target, date and the accounts that count |
 | `Receipts/*` | pictures and PDFs |
-| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over* and *Needs and wants* |
+| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over*, *Needs and wants* and *Not bills* |
 | `Planned.md` | one-off costs still to come |
 
 A month's table is `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is
 negative. The parts of a split purchase share an ID stem: `abc~1`, `abc~2`. A day with nothing spent is an entry
-of `0.00` in the category *Nothing spent*. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. A row that can't be read is
+of `0.00` in the category *Nothing spent*. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. Accounts may also have `rates`, `statement day`, `payment day`,
+`pays from`, `payment`, `units`, `paid in`, `isa` and `licence`; bills `set aside`, `renews` and `trial`; goals
+`months`, `order` and `done`. A row that can't be read is
 left as written and listed under *Needs a look*.
 
 </details>

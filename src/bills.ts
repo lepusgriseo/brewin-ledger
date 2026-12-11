@@ -40,6 +40,9 @@ export interface Bill {
   details: string | null;
   /** The pot (or account) money is put by in for it. */
   setAside?: string | null;
+  /** When a contract or free trial ends, and it renews or starts charging. */
+  renews?: string | null;
+  trial?: boolean;
 }
 
 /** "month", "3 months", "2 weeks", "year", "monthly"; null when it isn't a rhythm. */

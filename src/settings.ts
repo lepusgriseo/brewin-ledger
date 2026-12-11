@@ -1,5 +1,6 @@
 import { App, Platform, PluginSettingTab, SettingDefinition, SettingDefinitionItem } from "obsidian";
 import { readRule } from "./needs";
+import { plainMoney, toPence } from "./money";
 import { group, note, settingRow } from "./settingDefs";
 import { BudgetModal } from "./recordModals";
 import { NewCodeModal, NewPasswordModal, TurnOffModal, TurnOnModal } from "./lockModals";
@@ -21,9 +22,18 @@ export interface LedgerSettings {
   habit: string;
   /** Needs / wants / kept, as shares of what comes in. */
   split: string;
+  /** ISA limits for a tax year, in pence: all ISAs, cash ISAs, Lifetime ISAs. */
+  isaTotal: number;
+  isaCash: number;
+  isaLifetime: number;
+  /** Deposit protection per person per banking licence, in pence. */
+  protection: number;
+  /** A line on the Worth tab for what Brewin Inventory says you own. */
+  inventoryLine: boolean;
 }
-export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "", habit: "", split: "50/30/20" };
+export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "", habit: "", split: "50/30/20", isaTotal: 2000000, isaCash: 2000000, isaLifetime: 400000, protection: 12000000, inventoryLine: false };
 const LOCK_AFTER = [1, 5, 15, 30, 60];
+const pence = (v: unknown, d: number): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : d);
 
 export function cleanSettings(raw: unknown): LedgerSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof LedgerSettings, unknown>>;
@@ -35,6 +45,11 @@ export function cleanSettings(raw: unknown): LedgerSettings {
     postBills: typeof r.postBills === "boolean" ? r.postBills : D.postBills,
     lockAfter: LOCK_AFTER.includes(r.lockAfter as number) ? (r.lockAfter as number) : D.lockAfter,
     habit: typeof r.habit === "string" ? r.habit.trim() : D.habit,
+    isaTotal: pence(r.isaTotal, D.isaTotal),
+    isaCash: pence(r.isaCash, D.isaCash),
+    isaLifetime: pence(r.isaLifetime, D.isaLifetime),
+    protection: pence(r.protection, D.protection),
+    inventoryLine: typeof r.inventoryLine === "boolean" ? r.inventoryLine : D.inventoryLine,
     split: typeof r.split === "string" && readRule(r.split) ? r.split.trim() : D.split,
     weeklyDone: typeof r.weeklyDone === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.weeklyDone) ? r.weeklyDone : D.weeklyDone,
   };
@@ -95,6 +110,18 @@ export class LedgerSettingTab extends PluginSettingTab {
             }),
           ),
         ),
+        this.text("ISA allowance", "What can go into all your ISAs in a tax year. The rules change, so check it each April.", () => plainMoney(s.isaTotal), (v) => (s.isaTotal = Math.abs(toPence(v) ?? DEFAULT_SETTINGS.isaTotal)), "20000.00"),
+        this.text("Cash ISA limit", "What can go into cash ISAs, within the allowance.", () => plainMoney(s.isaCash), (v) => (s.isaCash = Math.abs(toPence(v) ?? DEFAULT_SETTINGS.isaCash)), "20000.00"),
+        this.text("Lifetime ISA limit", "What can go into a Lifetime ISA, within the allowance.", () => plainMoney(s.isaLifetime), (v) => (s.isaLifetime = Math.abs(toPence(v) ?? DEFAULT_SETTINGS.isaLifetime)), "4000.00"),
+        settingRow("What you own", "A line on the Worth tab: what Brewin Inventory says you paid for what you own. Not added to net worth.", (row) =>
+          row.addToggle((t) =>
+            t.setValue(s.inventoryLine).onChange(async (v) => {
+              s.inventoryLine = v;
+              await this.plugin.saveSettings();
+            }),
+          ),
+        ),
+        this.text("Deposit protection", "What's protected per person, per banking licence, if a bank fails.", () => plainMoney(s.protection), (v) => (s.protection = Math.abs(toPence(v) ?? DEFAULT_SETTINGS.protection)), "120000.00"),
         this.text("Needs, wants, kept", "The shares of what comes in to aim for, such as 50/30/20.", () => s.split, (v) => (s.split = readRule(v) ? v.trim() : DEFAULT_SETTINGS.split), "50/30/20"),
         settingRow("Tick a habit", "A Brewin Habits habit ticked when you log something today, a day with nothing spent included. It's told yes or no, never an amount.", (row) =>
           row.addDropdown((dd) => {

@@ -9,9 +9,10 @@ import { isToSort, placeMove } from "./sealed";
 import { money, plainMoney } from "./money";
 import { addDays, niceDate, todayISO } from "./dates";
 import { toCheck } from "./weekly";
+import { isDebt } from "./loan";
 import { C, LedgerModal, button, readMoney, textField } from "./ui";
 import { EntryModal } from "./entryModal";
-import { BillModal, isCard } from "./recordModals";
+import { BillModal } from "./recordModals";
 import { SettleModal } from "./settleModal";
 
 export class WeeklyModal extends LedgerModal {
@@ -76,7 +77,7 @@ export class WeeklyModal extends LedgerModal {
     if (stale.length) s2.createDiv({ cls: C("muted"), text: "Type what the bank says. Any difference is added as an Adjustment. Leave any you can't see now." });
     for (const a of stale) {
       const now = whole(a, d.accounts, d.rows, today) ?? 0;
-      const sign = isCard(a.group) ? -1 : 1;
+      const sign = isDebt(a.group) ? -1 : 1;
       const r = s2.createDiv({ cls: C("inline") });
       const i = textField(r, `${a.name}${a.checked ? `, checked ${niceDate(a.checked, today)}` : ", never checked"}`, "", { money: true, placeholder: plainMoney(now * sign) });
       button(r, "Check", { on: () => void (async () => {
