@@ -134,14 +134,28 @@ export function categoryOptions(cats: Category[], kind: "spending" | "income", u
 
 // ── Windows ─────────────────────────────────────────────────────────────────
 
+const openWindows = new Set<LedgerModal>();
+/** Closes every Ledger window, figures and all: for when it locks. */
+export const closeWindows = (): void => [...openWindows].forEach((w) => w.close());
+
 export class LedgerModal extends Modal {
   constructor(app: App, title: string, cls = "") {
     super(app);
+    openWindows.add(this);
     this.modalEl.addClass(C("window"));
     if (cls) this.modalEl.addClass(C(cls));
     this.titleEl.setText(title);
+    // Once per window: one that redraws itself has a new Save button each time, and only that one counts.
+    this.contentEl.addEventListener("keydown", (e) => {
+      const t = e.target as Node | null;
+      if (!this.go || e.key !== "Enter" || e.isComposing || !t?.instanceOf(HTMLInputElement) || t.type === "checkbox") return;
+      e.preventDefault();
+      this.go.click();
+    });
   }
+  private go: HTMLButtonElement | null = null;
   onClose(): void {
+    openWindows.delete(this);
     this.contentEl.empty();
   }
   /** The buttons at the bottom: anything destructive on the left, Save on the right. */
@@ -149,13 +163,7 @@ export class LedgerModal extends Modal {
     const foot = this.contentEl.createDiv({ cls: C("foot") });
     if (del) button(foot, del.text, { icon: "trash-2", cls: C("danger"), on: () => void this.run(del.act) });
     foot.createDiv({ cls: C("grow") });
-    const go = button(foot, save.text, { cta: true, cls: C("save"), on: () => void this.run(save.act) });
-    this.contentEl.addEventListener("keydown", (e) => {
-      const t = e.target as Node | null;
-      if (e.key !== "Enter" || e.isComposing || !t?.instanceOf(HTMLInputElement) || t.type === "checkbox") return;
-      e.preventDefault();
-      go.click();
-    });
+    this.go = button(foot, save.text, { cta: true, cls: C("save"), on: () => void this.run(save.act) });
     return foot;
   }
   private busy = false;

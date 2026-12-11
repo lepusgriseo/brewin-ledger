@@ -15,6 +15,8 @@ import { lineChart } from "./charts";
 import { C, button, chip, iconButton, meter, segments, tappable } from "./ui";
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
+import { FixModal, drawLocked } from "./lockModals";
+import { isToSort } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
@@ -81,11 +83,17 @@ export class LedgerView extends ItemView {
     this.drawnOn = todayISO();
     root.empty();
     const { store } = this.plugin;
+    if (store.ready && !store.isOpen) {
+      this.only = null;
+      drawLocked(root.createDiv({ cls: C("empty") }), this.plugin, true);
+      return;
+    }
     const head = root.createDiv({ cls: C("head") });
     head.createDiv({ cls: C("title"), text: "Ledger" });
     const undo = store.undoLabel();
     const u = iconButton(head, "undo-2", undo ? `Undo ${undo}` : "Nothing to undo", () => void this.plugin.undo());
     u.disabled = !undo;
+    if (store.mode === "open") iconButton(head, "lock", "Lock the Ledger", () => this.plugin.lock());
     button(head, "Add", { icon: "plus", cta: true, label: "Add to the ledger", on: () => this.plugin.quickAdd() });
     if (!store.ready) {
       root.createDiv({ cls: C("muted"), text: "Reading the notes…" });
@@ -134,6 +142,10 @@ export class LedgerView extends ItemView {
     if (drafts && this.tab !== "bills") line(`${drafts} bill${drafts === 1 ? "" : "s"} to confirm.`, "Look", () => this.show("bills"));
     const check = d.rows.filter((r) => r.note === CHECK_NOTE);
     for (const r of check.slice(0, 3)) line(`Check ${r.what}: ${this.cur(Math.abs(r.amount))}, ${niceDate(r.date)}.`, "Check", () => new EntryModal(this.app, this.plugin, r).open());
+    const sort = d.rows.filter((r) => isToSort(r.note));
+    for (const r of sort.slice(0, 5)) line(`Sort ${r.what}: ${this.cur(Math.abs(r.amount))}, ${niceDate(r.date)}.`, "Sort", () => new EntryModal(this.app, this.plugin, r).open());
+    if (sort.length > 5) box.createDiv({ cls: C("muted"), text: `and ${sort.length - 5} more to sort` });
+    if (d.waiting) line(`${d.waiting} ${d.waiting === 1 ? "entry" : "entries"} added while locked ${d.waiting === 1 ? "has" : "have"} no account to go to, or couldn't be opened.`, "Accounts", () => this.show("worth"));
     if (check.length > 3) box.createDiv({ cls: C("muted"), text: `and ${check.length - 3} more amounts to check` });
     if (!this.plugin.settings.postBills) {
       const late = d.bills.filter((b) => due(b, today).length).length;
@@ -151,7 +163,8 @@ export class LedgerView extends ItemView {
         const t = r.createDiv({ cls: C("grow") });
         t.createDiv({ text: `${p.path.split("/").pop()!.replace(/\.md$/, "")}: ${p.why}` });
         if (p.raw) t.createDiv({ cls: [C("muted"), C("raw")], text: p.raw });
-        button(r, "Open", { on: () => void this.openNote(p.path, p.line) });
+        if (this.plugin.store.mode === "plain") button(r, "Open", { on: () => void this.openNote(p.path, p.line) });
+        else if (this.plugin.store.textOf(p.path)) button(r, "Fix", { on: () => new FixModal(this.app, this.plugin, p).open() });
       }
     }
     if (box.childElementCount) body.appendChild(box);

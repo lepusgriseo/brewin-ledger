@@ -11,6 +11,7 @@ import { CHECK_NOTE, history } from "./bills";
 import { addDays, isISO, niceDate, todayISO } from "./dates";
 import { asNumber } from "./money";
 import { newId } from "./store";
+import { isToSort, usualAccount, withoutSort } from "./sealed";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, chip, readMoney, segments, selectField, textField } from "./ui";
 
 type Mode = "out" | "in" | "move";
@@ -33,13 +34,6 @@ export class EntryModal extends LedgerModal {
 
   onOpen(): void {
     this.draw();
-  }
-
-  private lastAccount(): string {
-    const d = this.plugin.store.data();
-    const hand = d.rows.filter((r) => !r.id.startsWith("bill-") && !r.to && findAccount(d.ix, r.account)?.owner === "me");
-    const last = hand.reduce<Row | null>((a, r) => (!a || r.date >= a.date ? r : a), null);
-    return last?.account ?? accountOptions(d.accounts)[0]?.[0] ?? "";
   }
 
   private draw(keep?: { amount: string; what: string; date: string }): void {
@@ -72,7 +66,7 @@ export class EntryModal extends LedgerModal {
     const ideas = el.createDiv({ cls: C("chips") });
 
     const grid = el.createDiv({ cls: C("form") });
-    const start = this.pre.account ?? this.lastAccount();
+    const start = this.pre.account ?? usualAccount(d.rows, d.ix, d.accounts);
     const account = selectField(grid, move ? "From" : "Account", accountOptions(d.accounts, r?.account), r?.account ?? start);
     const to = move ? selectField(grid, "To", [["", "Pick an account"], ...accountOptions(d.accounts, r?.to ?? "")], r?.to ?? "") : null;
     const used = [...new Set(d.rows.map((x) => x.category))];
@@ -106,12 +100,13 @@ export class EntryModal extends LedgerModal {
     syncJoint();
     syncSettle();
 
-    const note = textField(el, "Note (optional)", r?.note === CHECK_NOTE ? "" : (r?.note ?? ""));
+    const note = textField(el, "Note (optional)", r?.note === CHECK_NOTE ? "" : withoutSort(r?.note ?? ""));
 
     // A bill whose price has changed: carry the new amount forward?
     const bill = r ? d.bills.find((b) => r.id.startsWith(`bill-${b.key}-`) && history(b, [r]).length) : undefined;
     const carry = bill && !bill.varies ? checkField(el, "Use this amount from now on", false, `Changes ${bill.name} itself as well.`) : null;
     if (r?.note === CHECK_NOTE) el.createDiv({ cls: C("callout"), text: "This one varies. Check the amount, then save." });
+    if (r && isToSort(r.note)) el.createDiv({ cls: C("callout"), text: "Added while locked. Check the account and category, then save." });
 
     let picked = !!r || !!this.pre.category;
     const fill = (p: Payee) => {

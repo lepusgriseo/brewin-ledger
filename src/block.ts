@@ -9,6 +9,7 @@ import { money } from "./money";
 import { addDays, dayLabel, monthName, monthOf, todayISO, weekStart } from "./dates";
 import { C, button, meter } from "./ui";
 import { SettleModal } from "./settleModal";
+import { drawLocked } from "./lockModals";
 
 export function renderBlock(el: HTMLElement, plugin: BrewinLedgerPlugin, src: string): void {
   el.empty();
@@ -17,6 +18,7 @@ export function renderBlock(el: HTMLElement, plugin: BrewinLedgerPlugin, src: st
   const cur = (p: number) => money(p, settings.currency);
   const week = /^\s*show:\s*week\s*$/im.test(src);
   const hide = /^\s*amounts:\s*no\s*$/im.test(src);
+  if (store.ready && !store.isOpen) return drawLocked(root, plugin);
   if (!store.ready || !store.started) {
     root.createDiv({ cls: C("muted"), text: store.ready ? "The ledger hasn't been started." : "Reading the notes…" });
     if (store.ready) button(root, "Open the Ledger", { on: () => void plugin.openView() });

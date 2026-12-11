@@ -140,6 +140,19 @@
 .brewin-ledger-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
 .brewin-ledger-setup-row .brewin-ledger-card-title { grid-column: 1 / -1; }
 
+/* ── The lock ──────────────────────────────────────────────────────────────── */
+.brewin-ledger.brewin-ledger-block .brewin-ledger-locked > .brewin-ledger-grow { flex-basis: 6em; }
+.brewin-ledger-lock-acts { justify-content: center; }
+.brewin-ledger-window .brewin-ledger-points { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 6px; }
+.brewin-ledger-window .brewin-ledger-code { font-family: var(--font-monospace); font-size: 1.15em; font-weight: 600; text-align: center; user-select: text; overflow-wrap: anywhere; }
+.brewin-ledger-window .brewin-ledger-inline input { flex: 1; min-width: 0; }
+.brewin-ledger-window .brewin-ledger-btn.brewin-ledger-link { justify-self: start; height: auto; padding: 4px 0; background: none; box-shadow: none; border: none; color: var(--text-accent); }
+.brewin-ledger-window textarea.brewin-ledger-raw { width: 100%; resize: vertical; }
+/* Obsidian isn't in front: figures are covered until it is. Not removed, so a half-filled form keeps its place. */
+body.brewin-ledger-covered .view-content.brewin-ledger > *,
+body.brewin-ledger-covered .brewin-ledger-block > *,
+body.brewin-ledger-covered .brewin-ledger-window > * { opacity: 0; }
+
 /* ── In a note ─────────────────────────────────────────────────────────────── */
 .brewin-ledger.brewin-ledger-block .brewin-ledger-card-head { flex-wrap: wrap; }
 .brewin-ledger.brewin-ledger-block .brewin-ledger-card-head > .brewin-ledger-grow { flex: 1 1 14em; }
@@ -163,6 +176,7 @@ body.is-phone .brewin-ledger .brewin-ledger-chip,
 body.is-phone .brewin-ledger-window .brewin-ledger-chip { padding: 0 14px; border-radius: 22px; font-size: var(--font-ui-small); }
 body.is-phone .brewin-ledger-window .brewin-ledger-field input,
 body.is-phone .brewin-ledger-window .brewin-ledger-field select { height: 44px; font-size: 16px; }
+body.is-phone .brewin-ledger-window textarea.brewin-ledger-raw { font-size: 16px; }
 body.is-phone .brewin-ledger-entry, body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-ahead > summary, body.is-phone .brewin-ledger details > summary { min-height: 44px; }
 body.is-phone .brewin-ledger-check { --checkbox-size: 24px; }
 body.is-phone .brewin-ledger-nav-title { min-width: 0; flex: 1; }

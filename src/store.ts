@@ -2,15 +2,17 @@
 // next, so nothing waits for Obsidian's cache. Every change goes to a note and only the lines or
 // properties it means to change are touched.
 
-import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml } from "obsidian";
+import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
 import { Account, Accounts, ADJUSTMENT, TRANSFER, accountIndex, balance, findAccount, unknownAccounts } from "./ledger";
 import { Bill, due, posting } from "./bills";
 import { Goal } from "./goals";
 import { FM, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
-import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, changeEntry, dedupe, newMonthText, plannedLine, readBudget, readMonth, readPlanned, replaceLine, same, writeBudget } from "./table";
+import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
-import { notesIn } from "./notesIn";
+import { Codec, createKey, isDamaged, isEncrypted, openKey, readKeyNote, relock, Way } from "./crypto";
+import { Sealed, place, readSealed, usualAccount } from "./sealed";
+import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
 import { UndoStack, stepLabel, undoAction } from "./undo";
 
@@ -33,7 +35,15 @@ export interface Data {
   problems: Problem[];
   /** Entries posted twice by two devices: counted once, and safe to remove. */
   extra: Row[];
+  /** Entries added while locked that have no account to go to yet. */
+  waiting: number;
 }
+
+/**
+ * plain: not encrypted. locked: encrypted, and waiting for the password. open: encrypted, and unlocked
+ * on this device until it locks. nokey: encrypted, but the note with the key isn't here.
+ */
+export type Mode = "plain" | "locked" | "open" | "nokey";
 
 const SUB = { months: "Transactions", accounts: "Accounts", bills: "Bills", goals: "Goals" } as const;
 export type NoteKind = "accounts" | "bills" | "goals";
@@ -48,9 +58,26 @@ export class LedgerStore {
   private listeners = new Set<() => void>();
   private posting = false;
   ready = false;
-  readonly undo = new UndoStack();
+  mode: Mode = "plain";
+  undo = new UndoStack();
+  private files: VaultFiles;
+  /** Files as last read, so our own writes aren't opened twice. */
+  private raws = new Map<string, string>();
+  /** Encrypted files this key doesn't open. */
+  private shut = new Set<string>();
+  /** Plain notes that couldn't be encrypted just now, and why. */
+  private bare = new Map<string, string>();
+  private loading = false;
+  private waiting = 0;
+  /** Moves on with each lock and reload: work begun before it must not put figures back after it. */
+  private turn = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  /** While notes are being encrypted or decrypted, their changes are our own. */
+  private converting = false;
 
-  constructor(private app: App, private settings: () => StoreSettings) {}
+  constructor(private app: App, private settings: () => StoreSettings) {
+    this.files = new VaultFiles(app, () => this.folder);
+  }
 
   // ── Reading ───────────────────────────────────────────────────────────────
 
@@ -67,7 +94,11 @@ export class LedgerStore {
   }
   /** Whether anything has been set up here yet. */
   get started(): boolean {
-    return this.texts.size > 0;
+    return this.texts.size > 0 || this.mode !== "plain";
+  }
+  /** Whether there are figures to show: read, and not locked. */
+  get isOpen(): boolean {
+    return this.ready && (this.mode === "plain" || this.mode === "open");
   }
 
   onChange(fn: () => void): () => void {
@@ -80,26 +111,307 @@ export class LedgerStore {
   }
 
   async load(): Promise<void> {
-    const texts = new Map<string, string>();
-    await Promise.all(notesIn(this.app, this.folder).map(async (f) => texts.set(f.path, await this.app.vault.cachedRead(f))));
-    this.texts = texts;
+    const turn = ++this.turn;
+    const files = this.files.all();
+    // By file rather than path: Sync may rename one while the others are still being read.
+    const raws = new Map<TFile, string>();
+    await Promise.all(files.map(async (f) => raws.set(f, await this.app.vault.cachedRead(f))));
+    if (turn !== this.turn) return;
+    const keyText = [...raws].find(([f]) => f.path === this.files.keyPath)?.[1];
+    const key = keyText === undefined ? null : readKeyNote(keyText);
+    const encrypted = keyText !== undefined || [...raws.values()].some(isEncrypted);
+    // A different key (another folder, or one made afresh elsewhere) has to be opened with its own password.
+    if (this.files.codec && this.files.codec.public !== key?.public) this.files.codec = null;
+    const mode: Mode = !encrypted ? "plain" : !key ? "nokey" : this.files.codec ? "open" : "locked";
+    this.clear();
+    if (mode !== "open") this.mode = mode;
+    if (mode === "plain") for (const [f, text] of raws) this.texts.set(f.path, text);
+    else if (mode === "open") {
+      this.loading = true;
+      try {
+        await this.openAll(files, raws, turn);
+      } finally {
+        if (turn === this.turn) this.loading = false;
+      }
+      if (turn !== this.turn) return;
+      this.mode = "open";
+    }
     this.ready = true;
     this.notify();
   }
+  /** Drops everything that was read, keeping the key if it's open. */
+  private clear(): void {
+    this.texts = new Map();
+    this.raws = new Map();
+    this.shut = new Set();
+    this.bare = new Map();
+    this.loading = false;
+    this.files.forget();
+    this.waiting = 0;
+    this.memo = null;
+  }
+
+  /** Opens every encrypted note, and sees to anything left half done: by us, by Sync, or by another device. */
+  private async openAll(files: TFile[], raws: Map<TFile, string>, turn: number): Promise<void> {
+    const copies: { f: TFile; path: string; text: string }[] = [];
+    const spare: { path: string; text: string }[] = [];
+    const plain: TFile[] = [];
+    const placed: TFile[] = [];
+    for (const f of files) {
+      const raw = raws.get(f)!;
+      if (f.path === this.files.keyPath || f.path === this.files.sealedPath) continue;
+      if (!isEncrypted(raw)) {
+        if (this.files.isOurs(f.path)) plain.push(f);
+        continue;
+      }
+      const o = await this.files.take(f, raw);
+      if (turn !== this.turn) return;
+      this.raws.set(f.path, raw);
+      if (!o) {
+        this.shut.add(f.path);
+        continue;
+      }
+      if (o.copy) copies.push({ f, path: o.path, text: o.text });
+      else {
+        // It may have taken the place of a copy read before it.
+        if (o.instead) copies.push({ f: o.instead, path: o.path, text: this.texts.get(o.path) ?? "" });
+        this.texts.set(o.path, o.text);
+        placed.push(f);
+      }
+      for (const text of o.spare) spare.push({ path: o.path, text });
+    }
+    const strays: TFile[] = [];
+    for (const f of placed) if (!copies.some((c) => c.f === f) && f.path !== (await this.files.homeOf(this.files.nameOf(f.path) ?? f.path))) strays.push(f);
+    if (turn !== this.turn || (!copies.length && !spare.length && !plain.length && !strays.length)) return;
+    await this.alone(async () => {
+      for (const s of spare) await this.absorb(s.path, s.text);
+      for (const c of copies) {
+        await this.absorb(c.path, c.text);
+        await this.files.discard(c.f);
+      }
+      for (const f of strays) await this.settleName(f);
+      for (const f of plain) {
+        try {
+          await this.adopt(f);
+        } catch (e) {
+          this.bare.set(f.path, (e as Error).message);
+        }
+      }
+    });
+  }
+  private async settleName(f: TFile): Promise<void> {
+    const path = this.files.nameOf(f.path);
+    if (!path) return;
+    const was = f.path;
+    await this.files.settle(f, await this.files.homeOf(path));
+    if (f.path !== was) await this.files.take(f, await this.app.vault.read(f));
+  }
+  /** Encrypts a plain note that has turned up: from before it was turned on, or from a device that hasn't caught up. */
+  private async adopt(f: TFile): Promise<void> {
+    const path = f.path;
+    const text = await this.app.vault.read(f);
+    if (await this.files.encrypt(f)) this.texts.set(path, (await this.files.read(path)) ?? text);
+    else {
+      await this.absorb(path, text);
+      await this.files.discard(f);
+    }
+    this.memo = null;
+  }
+  /** Joins a second copy of a note to the one that's kept; what can't be joined is kept beside it. */
+  private async absorb(path: string, text: string): Promise<void> {
+    const rel = this.files.rel(path);
+    const now = await this.files.read(path);
+    if (now !== null && now.trim() === text.trim()) return;
+    if (now !== null && joinNotes(rel, now, text) !== null) {
+      const r = await this.files.write(path, (t) => joinNotes(rel, t ?? text, text) ?? t ?? text);
+      this.texts.set(path, r.after);
+      return;
+    }
+    let to = path;
+    for (let n = 2; await this.files.exists(to); n++) {
+      to = path.replace(/\.md$/, ` (${n}).md`);
+      // The same second version, kept the last time.
+      if ((await this.files.read(to))?.trim() === text.trim()) return;
+    }
+    this.texts.set(to, (await this.files.write(to, () => text)).after);
+  }
+
+  /** Runs one of these at a time, with our own changes to the notes not read back in. */
+  private alone<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(async () => {
+      this.converting = true;
+      try {
+        return await work();
+      } finally {
+        this.converting = false;
+      }
+    });
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
   /** A note in the folder changed: by hand, through Sync, or by us. */
   async fileChanged(f: TAbstractFile): Promise<void> {
-    if (!this.ready || !(f instanceof TFile) || !this.inFolder(f.path)) return;
+    if (!this.ready || this.converting || !(f instanceof TFile) || !this.inFolder(f.path)) return;
+    const turn = this.turn;
+    const path = f.path;
     const text = await this.app.vault.read(f);
-    if (this.texts.get(f.path) === text) return;
-    this.texts.set(f.path, text);
+    if (turn !== this.turn || this.converting) return;
+    if (path === this.files.keyPath) {
+      // Turned on elsewhere, or the password changed there: the key inside is still the one that's open.
+      if (this.mode !== "open" || readKeyNote(text)?.public !== this.files.codec?.public) await this.load();
+      return;
+    }
+    if (this.mode === "plain") {
+      if (isEncrypted(text)) return this.load();
+      if (this.texts.get(path) === text) return;
+      this.texts.set(path, text);
+      return this.notify();
+    }
+    if (this.mode !== "open") return;
+    if (path === this.files.sealedPath) return void (await this.takeSealed());
+    if (!isEncrypted(text)) {
+      if (this.files.isOurs(path)) await this.load();
+      return;
+    }
+    if (this.raws.get(path) === text) return;
+    this.raws.set(path, text);
+    const o = await this.files.take(f, text);
+    if (turn !== this.turn) return;
+    if (!o) this.shut.add(path);
+    else {
+      this.shut.delete(path);
+      if (o.copy || o.instead || o.spare.length) return this.load();
+      if (this.texts.get(o.path) === o.text) return;
+      this.texts.set(o.path, o.text);
+    }
     this.notify();
   }
-  fileGone(path: string): void {
-    if (this.texts.delete(path)) this.notify();
+  fileGone(file: string): void {
+    if (this.converting || !this.ready) return;
+    if (file === this.files.keyPath || this.mode === "nokey") return void this.load();
+    this.raws.delete(file);
+    const shut = this.shut.delete(file);
+    const path = this.files.nameOf(file);
+    if (path && this.mode === "open") this.files.forget(path);
+    if ((path && this.texts.delete(path)) || shut) this.notify();
+  }
+
+  // ── The lock ──────────────────────────────────────────────────────────────
+
+  /** Opens the Ledger on this device. False: that isn't the password (or recovery code). */
+  async unlock(secret: string, way: Way): Promise<boolean> {
+    const text = await this.files.keyText();
+    if (text === null) throw new Error("The Ledger's key note isn't here. Wait for Sync, or put Key.md back from a backup.");
+    const codec = await openKey(text, secret, way);
+    if (!codec) return false;
+    this.files.codec = codec;
+    await this.load();
+    await this.takeSealed();
+    return true;
+  }
+  /** Forgets the key and every figure, and what could be undone. */
+  lock(): void {
+    if (this.mode !== "open" && !this.files.codec) return;
+    if (this.converting) return void this.queue.then(() => this.lock());
+    this.turn++;
+    this.files.codec = null;
+    this.clear();
+    this.undo = new UndoStack();
+    this.mode = "locked";
+    this.notify();
+  }
+  /** Encrypts every note. The code is the only way back in without the password. */
+  async turnOn(password: string, code: string): Promise<void> {
+    if (this.mode !== "plain") throw new Error("The Ledger is already encrypted.");
+    const { text, codec } = await createKey(password, code);
+    await this.start(text, codec);
+  }
+  private async start(text: string, codec: Codec): Promise<void> {
+    await this.alone(async () => {
+      // The key first: if anything stops this part way, unlocking carries on from there.
+      await this.files.writeKey(text, null);
+      this.files.codec = codec;
+      this.undo = new UndoStack();
+    });
+    await this.load();
+    const left = this.files.all().filter((f) => this.files.isOurs(f.path));
+    if (left.length) throw new Error(`${left.length} note${left.length === 1 ? " wasn't" : "s weren't"} encrypted. Lock and unlock the Ledger to try again.`);
+    await this.alone(() => this.files.tidyFolders(SUBFOLDERS));
+  }
+  /** Writes every note back as plain text and removes the key. False: that isn't the password. */
+  async turnOff(secret: string): Promise<boolean> {
+    const text = await this.files.keyText();
+    const codec = text === null ? null : await openKey(text, secret, "password");
+    if (!codec) return false;
+    this.files.codec = codec;
+    await this.load();
+    await this.takeSealed();
+    if (this.shut.size) throw new Error("Some notes can't be opened. See what needs a look first.");
+    if (this.waiting) throw new Error("Entries added while locked are waiting for an account. Add one first.");
+    await this.alone(async () => {
+      for (const path of [...this.texts.keys()]) await this.files.decrypt(path);
+      // The key last: until it's gone, unlocking puts things back as they were.
+      await this.files.dropKey();
+      await this.files.tidyFolders([NOTES_FOLDER]);
+      this.files.codec = null;
+      this.undo = new UndoStack();
+    });
+    await this.load();
+    return true;
+  }
+  /** Changes the password or the recovery code. False: the secret given doesn't open it. */
+  async newSecret(secret: string, way: Way, next: { way: Way; secret: string }): Promise<boolean> {
+    const was = await this.files.keyText();
+    if (was === null) throw new Error("The Ledger's key note isn't here.");
+    const text = await relock(was, secret, way, next);
+    if (text === null) return false;
+    if (!(await openKey(text, next.secret, next.way))) throw new Error("The new one didn't open the Ledger, so nothing was changed.");
+    await this.files.writeKey(text, was);
+    return true;
+  }
+
+  /** Adds an entry without opening anything: it can be read only once the Ledger is unlocked. */
+  async addLocked(e: Sealed): Promise<void> {
+    await this.files.addSealed(JSON.stringify(e));
+  }
+  private taking: Promise<number> | null = null;
+  /** Brings in what was added while locked. Each leaves the waiting list only once it's in its month. */
+  async takeSealed(): Promise<number> {
+    this.taking ??= this.takeNow().finally(() => (this.taking = null));
+    return this.taking;
+  }
+  private async takeNow(): Promise<number> {
+    if (this.mode !== "open") return 0;
+    const turn = this.turn;
+    const all = await this.files.sealed();
+    let n = 0;
+    let waiting = 0;
+    for (const { line, json } of all) {
+      if (turn !== this.turn) return n;
+      const s = readSealed(json);
+      const d = this.data();
+      const usual = usualAccount(d.rows, d.ix, d.accounts);
+      if (!s || !usual) {
+        waiting++;
+        continue;
+      }
+      if (!d.rows.some((r) => r.id === s.id)) {
+        await this.put(place(s, d.payees, usual), null);
+        n++;
+      }
+      await this.files.dropSealed(line);
+    }
+    if (turn !== this.turn) return n;
+    if (n || waiting !== this.waiting) {
+      this.waiting = waiting;
+      this.notify();
+    }
+    return n;
   }
 
   private fm(text: string): FM {
-    const info = getFrontMatterInfo(text);
+    const info = getFrontMatterInfo(text.split("\n").filter((l) => !isDamaged(l)).join("\n"));
     if (!info.exists) return {};
     try {
       const v = parseYaml(info.frontmatter) as unknown;
@@ -123,15 +435,16 @@ export class LedgerStore {
       const dir = rel.split("/")[0];
       const name = path.split("/").pop()!.replace(/\.md$/, "");
       const note = (why: string | null) => why && problems.push({ path, line: 0, raw: "", why });
+      text.split("\n").forEach((raw, line) => isDamaged(raw) && problems.push({ path, line, raw, why: "a line was damaged and can't be opened" }));
       if (rel === "Budget.md") cats = readBudget(text);
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
         planned = r.planned;
-        problems.push(...r.problems);
+        problems.push(...r.problems.filter((p) => !isDamaged(p.raw)));
       } else if (dir === SUB.months) {
         const r = readMonth(path, text);
         rows.push(...r.rows);
-        problems.push(...r.problems);
+        problems.push(...r.problems.filter((p) => !isDamaged(p.raw)));
       } else if (dir === SUB.accounts) accounts.push(accountFrom(path, name, this.fm(text)));
       else if (dir === SUB.bills) {
         const r = billFrom(path, name, this.fm(text));
@@ -143,6 +456,8 @@ export class LedgerStore {
         note(r.why);
       }
     }
+    for (const [path, why] of this.bare) problems.push({ path, line: 0, raw: "", why: `this note isn't encrypted yet. ${why}` });
+    for (const path of this.shut) problems.push({ path, line: 0, raw: "", why: "this note can't be opened with your key" });
     const d = dedupe(rows);
     rows = d.rows;
     problems.push(...d.problems);
@@ -151,47 +466,30 @@ export class LedgerStore {
     for (const b of bills) {
       for (const n of [b.account, b.kind === "transfer" ? b.to : null]) if (b.active && n && !findAccount(ix, n)) problems.push({ path: b.path, line: 0, raw: "", why: `there's no account called "${n}"` });
     }
-    this.memo = { accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra };
+    this.memo = { accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting };
     return this.memo;
   }
 
   // ── Writing ───────────────────────────────────────────────────────────────
 
-  private file(path: string): TFile | null {
-    const f = this.app.vault.getAbstractFileByPath(path);
-    return f instanceof TFile ? f : null;
-  }
-  private async ensureFolder(path: string): Promise<void> {
-    let at = "";
-    for (const part of path.split("/")) {
-      at = at ? `${at}/${part}` : part;
-      if (!this.app.vault.getAbstractFileByPath(at)) await this.app.vault.createFolder(at);
-    }
-  }
-
   /** Changes a note's text, or makes the note. `label` null: not something to undo. */
   private async edit(path: string, label: string | null, change: (text: string) => string, fresh = ""): Promise<void> {
-    const f = this.file(path);
-    let before: string | null = null;
-    let after: string;
-    if (f) {
-      after = await this.app.vault.process(f, (t) => {
-        before = t;
-        return change(t);
-      });
-    } else {
-      after = change(fresh);
-      await this.ensureFolder(path.slice(0, path.lastIndexOf("/")));
-      await this.app.vault.create(path, after);
-    }
-    this.texts.set(path, after);
+    if (!this.isOpen) throw new Error("The Ledger is locked.");
+    const turn = this.turn;
+    const { before, after } = await this.files.write(path, (t) => change(t ?? fresh));
+    this.wrote(turn, path, { before, after }, label);
+  }
+  /** Holds on to what was just written, unless the Ledger was locked meanwhile. */
+  private wrote(turn: number, path: string, r: { before: string | null; after: string }, label: string | null, fromPath?: string): void {
+    if (turn !== this.turn) return;
+    this.texts.set(path, r.after);
     this.memo = null;
-    if (label !== null) this.undo.record({ path, before, after, label }, Date.now());
+    if (label !== null) this.undo.record({ path, ...(fromPath ? { fromPath } : {}), ...r, label }, Date.now());
   }
 
   private async put(e: Entry, label: string | null): Promise<void> {
     const month = monthOf(e.date);
-    await this.edit(this.monthPath(month), label, (t) => addEntry(t, e), newMonthText(month, this.settings().hub));
+    await this.edit(this.monthPath(month), label, (t) => (this.mode === "open" ? appendEntry : addEntry)(t, e), newMonthText(month, this.settings().hub));
   }
 
   async add(e: Entry): Promise<void> {
@@ -251,14 +549,22 @@ export class LedgerStore {
 
   /** Writes properties, leaving the rest of the note alone. */
   private async setProps(path: string, next: FM, label: string | null): Promise<void> {
-    const f = this.file(path);
-    if (!f) throw new Error(`There's no note at ${path}.`);
+    if (this.mode === "open") {
+      await this.edit(path, label, (text) => {
+        const info = getFrontMatterInfo(text);
+        const fm = this.fm(text);
+        merge(fm, next);
+        return `---\n${stringifyYaml(fm)}---\n${info.exists ? text.slice(info.contentStart) : text}`;
+      });
+      return;
+    }
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (!this.isOpen) throw new Error("The Ledger is locked.");
+    if (!(f instanceof TFile)) throw new Error(`There's no note at ${path}.`);
+    const turn = this.turn;
     const before = await this.app.vault.read(f);
     await this.app.fileManager.processFrontMatter(f, (fm: FM) => merge(fm, next));
-    const after = await this.app.vault.read(f);
-    this.texts.set(path, after);
-    this.memo = null;
-    if (label !== null) this.undo.record({ path, before, after, label }, Date.now());
+    this.wrote(turn, path, { before, after: await this.app.vault.read(f) }, label);
   }
   async updateNote(path: string, next: FM, label: string): Promise<void> {
     await this.setProps(path, next, label);
@@ -269,7 +575,7 @@ export class LedgerStore {
     if (!clean) throw new Error("It needs a name.");
     const path = normalizePath(`${this.folder}/${SUB[kind]}/${clean}.md`);
     // Two notes with one name would be one account to the entries, whatever the capitals.
-    if ([...this.texts.keys()].some((p) => same(p, path)) || this.file(path)) throw new Error(`There's already one called ${clean}.`);
+    if ([...this.texts.keys()].some((p) => same(p, path)) || (await this.files.exists(path))) throw new Error(`There's already one called ${clean}.`);
     const hub = this.settings().hub;
     await this.edit(path, `add ${clean}`, () => `---\n${yaml(filled({ up: hub ? `[[${hub}]]` : null, ...fm }))}---\n`);
     this.notify();
@@ -277,20 +583,24 @@ export class LedgerStore {
   }
   /** Renames a note. An account's entries name it in plain text, so they are changed with it. */
   async renameNote(path: string, name: string): Promise<string> {
-    const f = this.file(path);
     const clean = safeName(name);
-    if (!f || !clean || clean === f.basename) return path;
-    const target = normalizePath(`${f.parent?.path ?? this.folder}/${clean}.md`);
-    const old = f.basename;
+    const old = path.split("/").pop()!.replace(/\.md$/, "");
+    if (!this.texts.has(path) || !clean || clean === old) return path;
+    const target = normalizePath(`${path.slice(0, path.lastIndexOf("/"))}/${clean}.md`);
     if (!same(target, path) && [...this.texts.keys()].some((p) => same(p, target))) throw new Error(`There's already one called ${clean}.`);
     const isAccount = path.startsWith(`${this.folder}/${SUB.accounts}/`);
     const label = `rename ${old}`;
-    const text = await this.app.vault.read(f);
-    await this.app.fileManager.renameFile(f, target);
+    const turn = this.turn;
+    const text = (await this.files.read(path)) ?? "";
+    await this.files.move(path, target);
+    if (turn !== this.turn) return target;
     this.texts.delete(path);
-    this.texts.set(target, await this.app.vault.read(f));
-    this.memo = null;
-    this.undo.record({ path: target, fromPath: path, before: text, after: this.texts.get(target)!, label }, Date.now());
+    this.wrote(turn, target, { before: text, after: (await this.files.read(target)) ?? text }, label, path);
+    // Obsidian changes the links in plain notes itself; it can't see the ones in encrypted notes.
+    if (isAccount && this.mode === "open") {
+      const links = (t: string) => t.replace(/\[\[([^\]|#]+)([^\]]*)\]\]/g, (all, to: string, rest: string) => (same(to.split("/").pop()!, old) ? `[[${clean}${rest}]]` : all));
+      for (const [p, t] of [...this.texts]) if (links(t) !== t) await this.edit(p, label, links);
+    }
     if (isAccount) {
       const now = (n: string) => (same(n, old) ? clean : n);
       for (const month of new Set(this.data().rows.filter((r) => same(r.account, old) || (r.to && same(r.to, old))).map((r) => r.path))) {
@@ -306,10 +616,15 @@ export class LedgerStore {
     return target;
   }
   async trashNote(path: string): Promise<void> {
-    const f = this.file(path);
-    if (f) await this.app.fileManager.trashFile(f);
-    this.fileGone(path);
+    await this.files.bin(path);
+    if (this.texts.delete(path)) this.notify();
   }
+  /** Changes a line that couldn't be read, or takes it out; or a whole note's text, when it isn't one line. */
+  async fix(path: string, at: { line: number; raw: string } | null, next: string | null): Promise<void> {
+    await this.edit(path, "fix a note", (t) => (at ? replaceLine(t, at, next) : (next ?? t)));
+    this.notify();
+  }
+  textOf = (path: string): string => this.texts.get(path) ?? "";
 
   async saveBudget(cats: Category[], label = "edit the budget"): Promise<void> {
     await this.edit(this.budgetPath, label, (t) => writeBudget(t, cats), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
@@ -335,7 +650,7 @@ export class LedgerStore {
    * on the undo list, since it would only be posted again: delete the entry instead.
    */
   async postDue(today = todayISO()): Promise<number> {
-    if (this.posting || !this.ready || !this.settings().postBills) return 0;
+    if (this.posting || this.loading || !this.isOpen || !this.settings().postBills) return 0;
     this.posting = true;
     let n = 0;
     try {
@@ -374,22 +689,26 @@ export class LedgerStore {
     if (!step) return null;
     const skipped: string[] = [];
     let done = 0;
+    const turn = this.turn;
     for (const e of [...step.entries].reverse()) {
-      const f = this.file(e.path);
-      const act = undoAction(e, f ? await this.app.vault.read(f) : null);
-      if (act.kind === "skip" || !f) {
-        skipped.push(`${e.path.split("/").pop()!.replace(/\.md$/, "")} (${act.kind === "skip" ? act.why : "it's gone"})`);
+      const act = undoAction(e, await this.files.read(e.path));
+      if (act.kind === "skip") {
+        skipped.push(`${e.path.split("/").pop()!.replace(/\.md$/, "")} (${act.why})`);
         continue;
       }
       done++;
-      this.texts.delete(e.path);
-      if (act.kind === "trash") {
-        await this.app.fileManager.trashFile(f);
-        continue;
+      let path = e.path;
+      if (act.kind === "trash") await this.files.bin(path);
+      else {
+        if (act.renameTo && !(await this.files.exists(act.renameTo))) {
+          await this.files.move(path, act.renameTo);
+          path = act.renameTo;
+        }
+        await this.files.write(path, () => act.text);
       }
-      if (act.renameTo && !this.app.vault.getAbstractFileByPath(act.renameTo)) await this.app.fileManager.renameFile(f, act.renameTo);
-      await this.app.vault.modify(f, act.text);
-      this.texts.set(f.path, act.text);
+      if (turn !== this.turn) break;
+      this.texts.delete(e.path);
+      if (act.kind === "restore") this.texts.set(path, act.text);
     }
     this.notify();
     return { label: step.entries[0].label, done, skipped };

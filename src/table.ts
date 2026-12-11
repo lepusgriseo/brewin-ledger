@@ -200,6 +200,23 @@ export function addEntry(text: string, e: Entry): string {
   for (const r of t.rows) if (!((r.cells.date ?? "") > e.date)) after = r.line;
   return insertAfter(text, after, entryLine(e, t.columns));
 }
+/** Adds an entry as the last row, whatever its date: for encrypted notes, where the order isn't seen and Sync merges best. */
+export function appendEntry(text: string, e: Entry): string {
+  const t = readTable(text, NEED);
+  if (!t) throw new Error("This month's note has no transactions table.");
+  return insertAfter(text, t.lastLine, entryLine(e, t.columns));
+}
+/** A month's rows put in date order, each day's in the order they were. An unreadable row stays after the one above it. */
+export function sortMonth(text: string): string {
+  const t = readTable(text, NEED);
+  if (!t) return text;
+  let at = "";
+  const rows = t.rows.map((r) => ({ raw: r.raw, at: (at = isISO(r.cells.date ?? "") ? r.cells.date : at) }));
+  rows.sort((a, b) => a.at.localeCompare(b.at));
+  const lines = text.split("\n");
+  lines.splice(t.lastLine - t.rows.length + 1, t.rows.length, ...rows.map((r) => r.raw));
+  return lines.join("\n");
+}
 export function changeEntry(text: string, at: { line: number; raw: string }, e: Entry | null): string {
   const t = readTable(text, NEED);
   return replaceLine(text, at, e ? entryLine(e, t?.columns) : null);
@@ -286,3 +303,24 @@ export const same = (a: string, b: string): boolean => a.trim().toLowerCase() ==
 /** "Food & drink / Groceries" → "Food & drink". */
 export const mainOf = (category: string): string => category.split(/\s+\/\s+/)[0].trim();
 export const subOf = (category: string): string => category.split(/\s+\/\s+/).slice(1).join(" / ").trim();
+
+// ── Two copies of one note ──────────────────────────────────────────────────
+
+/** `a` with whatever only `b` has, for a month or Planned.md; null when they differ in a way that can't be joined. */
+export function joinNotes(rel: string, a: string, b: string): string | null {
+  if (a.trim() === b.trim()) return a;
+  if (rel.startsWith("Transactions/")) {
+    const have = new Set(readMonth(rel, a).rows.map((r) => r.id || r.raw.trim()));
+    const lines = new Set(a.split("\n").map((l) => l.trim()));
+    const got = readMonth(rel, b);
+    let out = readTable(a, NEED) ? a : null;
+    for (const r of got.rows) if (out !== null && !(r.id ? have.has(r.id) && lines.has(r.raw.trim()) : have.has(r.raw.trim()))) out = addEntry(out, r);
+    for (const p of got.problems) if (out !== null && p.raw && !lines.has(p.raw.trim())) out = insertAfter(out, readTable(out, NEED)!.lastLine, p.raw);
+    return out;
+  }
+  if (rel === "Planned.md") {
+    const lines = new Set(a.split("\n").map((l) => l.trim()));
+    return readPlanned(rel, b).planned.reduce((s, p) => (lines.has(p.raw.trim()) ? s : addPlanned(s, p)), a);
+  }
+  return null;
+}

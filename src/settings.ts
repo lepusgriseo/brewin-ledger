@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, SettingDefinition, SettingDefinitionItem } from "obsidian";
 import { group, note, settingRow } from "./settingDefs";
 import { BudgetModal } from "./recordModals";
+import { NewCodeModal, NewPasswordModal, TurnOffModal, TurnOnModal } from "./lockModals";
 import type BrewinLedgerPlugin from "./main";
 
 /** How it behaves, and nothing about your money: no amounts, accounts or names are kept here. */
@@ -10,8 +11,11 @@ export interface LedgerSettings {
   hub: string;
   currency: string;
   postBills: boolean;
+  /** Minutes unused before an encrypted ledger locks itself. */
+  lockAfter: number;
 }
-export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true };
+export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5 };
+const LOCK_AFTER = [1, 5, 15, 30, 60];
 
 export function cleanSettings(raw: unknown): LedgerSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof LedgerSettings, unknown>>;
@@ -21,6 +25,7 @@ export function cleanSettings(raw: unknown): LedgerSettings {
     hub: typeof r.hub === "string" ? r.hub.trim() : D.hub,
     currency: typeof r.currency === "string" ? r.currency : D.currency,
     postBills: typeof r.postBills === "boolean" ? r.postBills : D.postBills,
+    lockAfter: LOCK_AFTER.includes(r.lockAfter as number) ? (r.lockAfter as number) : D.lockAfter,
   };
 }
 
@@ -42,6 +47,25 @@ export class LedgerSettingTab extends PluginSettingTab {
   }
   getSettingDefinitions(): SettingDefinitionItem[] {
     const s = this.plugin.settings;
+    const { mode } = this.plugin.store;
+    const button = (name: string, desc: string, text: string, act: () => void) => settingRow(name, desc, (row) => row.addButton((b) => b.setButtonText(text).onClick(act)));
+    const again = () => this.update();
+    const lock = mode === "plain"
+      ? [button("Encrypt the Ledger", "Encrypts its notes and asks for a password to see them. You can turn it off again.", "Turn on", () => new TurnOnModal(this.app, this.plugin, again).open())]
+      : [
+          settingRow("Lock after", "How long it stays open while you aren't using it. It always locks when Obsidian closes.", (row) =>
+            row.addDropdown((d) => {
+              for (const n of LOCK_AFTER) d.addOption(String(n), n === 1 ? "1 minute" : `${n} minutes`);
+              d.setValue(String(s.lockAfter)).onChange(async (v) => {
+                s.lockAfter = Number(v);
+                await this.plugin.saveSettings();
+              });
+            }),
+          ),
+          button("Password", "Needs the one you have now, or your recovery code.", "Change", () => new NewPasswordModal(this.app, this.plugin).open()),
+          button("Recovery code", "Makes a new one. The old one stops working.", "New code", () => new NewCodeModal(this.app, this.plugin).open()),
+          button("Turn encryption off", "Writes every note back as plain text. Needs the password.", "Turn off", () => new TurnOffModal(this.app, this.plugin, again).open()),
+        ];
     return [
       group("Notes", [
         note("Everything about your money is in notes in this folder: a table of entries for each month, and a note for each account, bill and goal. These settings hold none of it."),
@@ -50,7 +74,7 @@ export class LedgerSettingTab extends PluginSettingTab {
         this.text("Currency symbol", "Put in front of amounts.", () => s.currency, (v) => (s.currency = v), "£"),
       ]),
       group("Entries", [
-        settingRow("Post bills and income", "Add an entry for each on its date. Off: they still show as coming up, and you add them yourself.", (row) =>
+        settingRow("Post bills and income", "Add an entry for each on its date. Off: they still show as coming up, and you add them yourself. An encrypted ledger posts them when you unlock it.", (row) =>
           row.addToggle((t) =>
             t.setValue(s.postBills).onChange(async (v) => {
               s.postBills = v;
@@ -60,7 +84,7 @@ export class LedgerSettingTab extends PluginSettingTab {
           ),
         ),
         settingRow("Budget and categories", "What each category may take a month, and the subcategories offered.", (row) =>
-          row.addButton((b) => b.setButtonText("Edit").onClick(() => new BudgetModal(this.app, this.plugin).open())),
+          row.addButton((b) => b.setButtonText("Edit").onClick(() => this.plugin.unlocked(() => new BudgetModal(this.app, this.plugin).open()))),
         ),
         settingRow("Phone shortcut", "Open this address from a home-screen shortcut to go straight to a new entry.", (row) =>
           row.addText((t) => {
@@ -69,6 +93,7 @@ export class LedgerSettingTab extends PluginSettingTab {
           }),
         ),
       ]),
+      group("Password", lock),
     ];
   }
 }

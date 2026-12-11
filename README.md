@@ -11,6 +11,7 @@ Keep track of your money in Obsidian: log what you spend in a few seconds, and s
 - **Ahead.** The next 12 months: income, bills, planned costs and everyday spending, with the lowest point. Try "what if I saved more" without changing anything.
 - **Joint money, kept apart.** The joint account has its own view and budget. Mark something you bought for it as *For joint* and settle up later with one transfer.
 - **Balance check.** Type what the bank says. Any difference is added as an *Adjustment* you can see.
+- **A password, if you want one.** Encrypts the notes and locks the dashboard. You can still add an entry while it's locked.
 - **Undo** for every change.
 
 <details>
@@ -28,6 +29,24 @@ All in one folder (a setting):
 | `Planned.md` | One-off costs still to come |
 
 A month's table: `| Date | Amount | What | Category | Account | For | Note | ID |`. Spending is negative. A transfer has `From → To` as its account. A row that can't be read is left as written and listed under *Needs a look*.
+
+</details>
+
+<details>
+<summary><strong>Encryption and the password</strong></summary>
+
+**Settings → Password → Encrypt the Ledger.** You choose a password and save a recovery code. Do it on one device, let it sync, then unlock on the others. All of them need version 1.1 or later.
+
+- **If you lose both the password and the recovery code, the figures are gone.** Nobody can recover them.
+- Locked, the tab and the note block show only *Unlock* and *Add*. An entry added while locked is encrypted at once and can't be read back. When you unlock, it takes its category and account from the last entry by that name, or is listed to sort.
+- It locks after 5 minutes unused (a setting), when Obsidian closes, and from the lock button. While unlocked, figures are covered when Obsidian isn't in front.
+- Encrypted notes can't be searched, edited by hand, or used in Bases and Dataview. Bills post when you unlock. Turning encryption off writes the plain notes back.
+- It doesn't hide that a ledger exists, roughly how many entries it has, or when it changed. It can't protect a device that's unlocked, or one with malware on it.
+- Plain copies from before you turned it on can remain in File recovery, Sync's version history, git and backups.
+
+**How.** A random key encrypts each line with AES-256-GCM, and file names become codes. `Key.md` holds that key, locked by your password and by the recovery code (PBKDF2-SHA256, 600,000 rounds). It's safe to sync and back up, and must never be deleted. Notes are encrypted by line, rather than as one block, so Sync can still merge entries added on two devices. Entries added while locked use a public key (ECDH P-256). Only the browser's built-in Web Crypto is used.
+
+**Without Obsidian.** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 
 </details>
 
@@ -67,10 +86,10 @@ Shows what's left to spend and the next two weeks' bills. Options, one per line:
 <details>
 <summary><strong>Commands</strong></summary>
 
-Open the Ledger · Add an entry · Settle up with the joint account · Plan a cost · Undo the last change
+Open the Ledger · Add an entry · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
 
 </details>
 
 ## Privacy
 
-The plugin makes no network requests. It reads and writes only its own folder, and its settings hold no amounts, account names or payees. Your figures are plain text in the vault: if the vault is backed up to a git host, keep the folder out of it.
+The plugin makes no network requests. It reads and writes only its own folder, and its settings hold no amounts, account names or payees. Unless you turn on encryption, your figures are plain text in the vault: if the vault is backed up to a git host, keep the folder out of it.

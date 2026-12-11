@@ -6,6 +6,9 @@ import { EntryModal, Prefill } from "./entryModal";
 import { SettleModal } from "./settleModal";
 import { PlannedModal } from "./recordModals";
 import { renderBlock } from "./block";
+import { LockWatch } from "./lock";
+import { LockedAddModal, UnlockModal } from "./lockModals";
+import { closeWindows } from "./ui";
 import { monthSummary, rangeTotals, toSettle } from "./ledger";
 import { billsToCome } from "./forecast";
 import { Category } from "./table";
@@ -25,20 +28,25 @@ const STARTER: [string, Category["kind"], string[]][] = [
 export default class BrewinLedgerPlugin extends Plugin {
   settings!: LedgerSettings;
   store!: LedgerStore;
+  private watch = new LockWatch(this);
 
   /**
    * Read-only, for notes and other plugins: `app.plugins.plugins["brewin-ledger"].api`. Amounts are
    * in pence. A note that saves what this returns is saving your figures, so think where it's kept.
    */
   readonly api = {
-    version: 1,
+    version: 2,
+    /** Encrypted, and waiting for the password: `range` and `month` give null until it's unlocked. */
+    locked: (): boolean => !this.store.isOpen,
     /** Income, spending and days logged, both dates included. */
-    range: (from: string, to: string): { income: number; spent: number; daysLogged: number; days: number } => {
+    range: (from: string, to: string): { income: number; spent: number; daysLogged: number; days: number } | null => {
+      if (!this.store.isOpen) return null;
       const d = this.store.data();
       return rangeTotals(from, to, d.rows, d.ix, d.cats);
     },
     /** This month: spent, budget, what's left after bills to come, and what the joint account owes you. */
-    month: (): { spent: number; budget: number | null; left: number | null; jointOwes: number } => {
+    month: (): { spent: number; budget: number | null; left: number | null; jointOwes: number } | null => {
+      if (!this.store.isOpen) return null;
       const d = this.store.data();
       const today = todayISO();
       const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, d.cats);
@@ -48,6 +56,10 @@ export default class BrewinLedgerPlugin extends Plugin {
     add: (): void => this.quickAdd(),
   };
 
+  onunload(): void {
+    closeWindows();
+    this.store.lock();
+  }
   async onload(): Promise<void> {
     this.settings = cleanSettings(await this.loadData());
     this.store = new LedgerStore(this.app, () => this.settings);
@@ -55,8 +67,17 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
     this.addCommand({ id: "open", name: "Open the Ledger", callback: () => void this.openView() });
     this.addCommand({ id: "add", name: "Add an entry", callback: () => this.quickAdd() });
-    this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => new SettleModal(this.app, this).open() });
-    this.addCommand({ id: "plan", name: "Plan a cost", callback: () => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open() });
+    this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
+    this.addCommand({ id: "plan", name: "Plan a cost", callback: () => this.unlocked(() => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open()) });
+    this.addCommand({
+      id: "lock",
+      name: "Lock the Ledger",
+      checkCallback: (checking) => {
+        if (this.store.mode !== "open") return false;
+        if (!checking) this.lock();
+        return true;
+      },
+    });
     this.addCommand({
       id: "undo",
       name: "Undo the last change",
@@ -93,6 +114,7 @@ export default class BrewinLedgerPlugin extends Plugin {
         void this.store.fileChanged(f);
       }));
       void this.store.load();
+      this.watch.start();
       // A little later, so what another device posted has had a chance to sync in; then hourly.
       this.registerInterval(window.setInterval(() => void this.postDue(), 3600000));
       const first = window.setTimeout(() => void this.postDue(), 20000);
@@ -113,7 +135,27 @@ export default class BrewinLedgerPlugin extends Plugin {
     }
   }
   quickAdd(pre: Prefill = {}): void {
+    // Locked, this asks only for what can be saved without showing anything.
+    if (this.store.mode === "locked") return new LockedAddModal(this.app, this, pre).open();
+    if (!this.store.isOpen) return void this.openView();
     new EntryModal(this.app, this, null, pre).open();
+  }
+  /** Does this now, or once the Ledger has been unlocked. */
+  unlocked(act: () => void): void {
+    if (this.store.isOpen) act();
+    else if (this.store.mode === "locked") new UnlockModal(this.app, this, act).open();
+    else void this.openView();
+  }
+  /** Forgets the key and the figures, and closes anything showing them. */
+  lock(): void {
+    if (this.store.mode !== "open") return;
+    closeWindows();
+    this.store.lock();
+  }
+  /** After unlocking: what fell due while it was locked. */
+  async opened(): Promise<void> {
+    this.watch.touch();
+    await this.postDue();
   }
   async startLedger(): Promise<void> {
     await this.store.saveBudget(STARTER.map(([name, kind, subs]) => ({ name, kind, subs, mine: null, joint: null })), "start the ledger");
