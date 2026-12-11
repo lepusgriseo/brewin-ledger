@@ -7,10 +7,11 @@ import { ADJUSTMENT, TRANSFER, findAccount } from "./ledger";
 import { Entry, Planned, Row, same } from "./table";
 import { Payee, exact, suggest } from "./payees";
 import { money, plainMoney } from "./money";
-import { CHECK_NOTE, history } from "./bills";
+import { CHECK_NOTE, RHYTHMS, everyLabel, history, parseEvery, postingId, repeatOf } from "./bills";
+import { billFm } from "./records";
 import { addDays, isISO, niceDate, todayISO } from "./dates";
 import { asNumber } from "./money";
-import { newId } from "./store";
+import { newId, safeName } from "./store";
 import { isToSort, usualAccount, withoutSort } from "./sealed";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, chip, readMoney, segments, selectField, textField } from "./ui";
 
@@ -20,6 +21,13 @@ export interface Prefill {
   what?: string;
   category?: string;
   account?: string;
+  /** Start on Moved, with the account it goes to if that's known. */
+  move?: boolean;
+  to?: string;
+  date?: string;
+  note?: string;
+  /** A move added while locked, being finished: kept under the ID it was given then. */
+  waiting?: string;
   /** A planned cost this pays for: ticked off when it's saved. */
   planned?: Planned;
 }
@@ -29,6 +37,7 @@ export class EntryModal extends LedgerModal {
 
   constructor(app: App, private plugin: BrewinLedgerPlugin, private row: Row | null, private pre: Prefill = {}) {
     super(app, row ? "Edit entry" : "Add to the ledger", "entry-window");
+    if (pre.move) this.mode = "move";
     if (row) this.mode = row.to ? "move" : row.amount > 0 ? "in" : "out";
   }
 
@@ -66,16 +75,19 @@ export class EntryModal extends LedgerModal {
     const ideas = el.createDiv({ cls: C("chips") });
 
     const grid = el.createDiv({ cls: C("form") });
-    const start = this.pre.account ?? usualAccount(d.rows, d.ix, d.accounts);
+    const usual = usualAccount(d.rows, d.ix, d.accounts);
+    // Money is moved to a card, hardly ever from one.
+    const bank = move && findAccount(d.ix, usual)?.group === "Credit card" ? d.accounts.find((a) => a.owner === "me" && a.spendable && !a.closed && a.group !== "Credit card") : null;
+    const start = this.pre.account ?? bank?.name ?? usual;
     const account = selectField(grid, move ? "From" : "Account", accountOptions(d.accounts, r?.account), r?.account ?? start);
-    const to = move ? selectField(grid, "To", [["", "Pick an account"], ...accountOptions(d.accounts, r?.to ?? "")], r?.to ?? "") : null;
+    const to = move ? selectField(grid, "To", [["", "Pick an account"], ...accountOptions(d.accounts, r?.to ?? "")], r?.to ?? this.pre.to ?? "") : null;
     const used = [...new Set(d.rows.map((x) => x.category))];
     const kind = this.mode === "in" ? "income" : "spending";
     // Money in can also be a refund, so both kinds are offered, the likelier first.
     const cats = this.mode === "in" ? [...categoryOptions(d.cats, "income", used), ...categoryOptions(d.cats, "spending", used).slice(1).map(([v, t]): [string, string] => [v, `Refund: ${t}`])] : categoryOptions(d.cats, kind, used);
     if (r && same(r.category, ADJUSTMENT)) cats.push([ADJUSTMENT, ADJUSTMENT]);
     const category = move ? null : selectField(grid, "Category", cats, r?.category ?? this.pre.category ?? (this.mode === "in" ? (cats[1]?.[0] ?? "") : ""));
-    const date = textField(grid, "Date", keep?.date ?? r?.date ?? today, { type: "date" });
+    const date = textField(grid, "Date", keep?.date ?? r?.date ?? this.pre.date ?? today, { type: "date" });
     if (!r) {
       const when = grid.createDiv({ cls: [C("chips"), C("when")] });
       for (const [t, v] of [["Today", today], ["Yesterday", addDays(today, -1)]]) chip(when, t, date.value === v, () => {
@@ -100,7 +112,11 @@ export class EntryModal extends LedgerModal {
     syncJoint();
     syncSettle();
 
-    const note = textField(el, "Note (optional)", r?.note === CHECK_NOTE ? "" : withoutSort(r?.note ?? ""));
+    const note = textField(el, "Note (optional)", r?.note === CHECK_NOTE ? "" : withoutSort(r?.note ?? this.pre.note ?? ""));
+    // Anything logged by hand can be made to post itself from then on.
+    const repeat = r || this.pre.waiting || this.pre.planned ? null : selectField(el, "Repeat", [["", "Doesn't repeat"], ...RHYTHMS.map((e): [string, string] => [e, everyLabel(parseEvery(e)!)])], "");
+    const repeatHint = el.createDiv({ cls: [C("muted"), "is-hidden"], text: settings.postBills ? "The next ones post themselves on their day. Change or stop it on the Bills tab." : "Posting is turned off in the settings, so the next ones won't appear until you turn it on." });
+    repeat?.addEventListener("change", () => repeatHint.toggleClass("is-hidden", !repeat.value));
 
     // A bill whose price has changed: carry the new amount forward?
     const bill = r ? d.bills.find((b) => r.id.startsWith(`bill-${b.key}-`) && history(b, [r]).length) : undefined;
@@ -164,21 +180,43 @@ export class EntryModal extends LedgerModal {
         to: move ? to!.value : null,
         for: move ? (r?.for === "settle" ? "settle" : "") : joint?.checked && mine ? (r?.for === "joint settled" ? "joint settled" : "joint") : "",
         note: note.value.trim(),
-        id: r?.id || newId(),
+        id: r?.id || this.pre.waiting || newId(),
       };
       if (r) {
         await store.change(r, e);
         if (carry?.checked && bill) await store.updateNote(bill.path, { amount: asNumber(Math.abs(e.amount)) }, `edit ${e.what}`);
         return true;
       }
+      const every = repeat ? parseEvery(repeat.value) : null;
+      if (every) {
+        const b = repeatOf(e, every, today, d.bills.map((x) => x.key));
+        if (d.bills.some((x) => same(x.name, safeName(b.name)))) return void new Notice(`${b.name} already repeats. Change it on the Bills tab, or call this something else.`), false;
+        await store.createNote("bills", b.name, billFm(b));
+        // Dated ahead, it's the first of them: posted when the day comes, not now.
+        if (e.date > today) {
+          this.pre = {};
+          new Notice(`${e.what}: ${everyLabel(every).toLowerCase()}, from ${niceDate(e.date)}.`);
+          return true;
+        }
+        e.id = postingId(b, e.date);
+      }
       await store.add(e);
+      if (this.pre.waiting) await store.takeSealed();
       if (this.pre.planned) await store.changePlanned(this.pre.planned, { ...this.pre.planned, done: true });
       this.pre = {};
-      new Notice(`${e.what}: ${money(Math.abs(e.amount), settings.currency)}${e.date === today ? "" : `, ${niceDate(e.date)}`}`);
+      new Notice(`${e.what}: ${money(Math.abs(e.amount), settings.currency)}${e.date === today ? "" : `, ${niceDate(e.date)}`}${every ? `. Repeats: ${everyLabel(every).toLowerCase()}` : ""}`);
       return true;
     };
-    const foot = this.foot({ text: "Save", act: save }, r ? { text: "Delete", act: () => store.remove(r) } : undefined);
-    if (!r) {
+    const waiting = this.pre.waiting;
+    let sure = false;
+    const foot = this.foot({ text: "Save", act: save }, r ? { text: "Delete", act: () => store.remove(r) } : waiting ? { text: "Delete", act: async () => {
+      if (!sure) {
+        sure = true;
+        throw new Error("This can't be undone. Press Delete again to throw it away.");
+      }
+      await store.dropMove(waiting);
+    } } : undefined);
+    if (!r && !waiting) {
       const more = button(foot, "Save and add another", {
         on: () => void this.run(async () => {
           if (await save()) this.draw({ amount: "", what: "", date: date.value });

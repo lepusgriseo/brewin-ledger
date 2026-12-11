@@ -16,7 +16,7 @@ import { C, button, chip, iconButton, meter, segments, tappable } from "./ui";
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
 import { FixModal, drawLocked } from "./lockModals";
-import { isToSort } from "./sealed";
+import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
@@ -145,6 +145,13 @@ export class LedgerView extends ItemView {
     const sort = d.rows.filter((r) => isToSort(r.note));
     for (const r of sort.slice(0, 5)) line(`Sort ${r.what}: ${this.cur(Math.abs(r.amount))}, ${niceDate(r.date)}.`, "Sort", () => new EntryModal(this.app, this.plugin, r).open());
     if (sort.length > 5) box.createDiv({ cls: C("muted"), text: `and ${sort.length - 5} more to sort` });
+    for (const m of d.moves) {
+      const at = placeMove(m, d.accounts);
+      line(`Moved ${this.cur(Math.abs(m.amount))}, ${niceDate(m.date)}: which accounts?`, "Finish", () => new EntryModal(this.app, this.plugin, null, {
+        move: true, amount: Math.abs(m.amount), what: m.what, date: m.date, waiting: m.id, account: at.from ?? undefined, to: at.to ?? undefined,
+        note: [m.note, at.from && at.to ? "" : `typed as ${m.move!.from || "?"} → ${m.move!.to || "?"}`].filter(Boolean).join(" · "),
+      }).open());
+    }
     if (d.waiting) line(`${d.waiting} ${d.waiting === 1 ? "entry" : "entries"} added while locked ${d.waiting === 1 ? "has" : "have"} no account to go to, or couldn't be opened.`, "Accounts", () => this.show("worth"));
     if (check.length > 3) box.createDiv({ cls: C("muted"), text: `and ${check.length - 3} more amounts to check` });
     if (!this.plugin.settings.postBills) {
@@ -338,7 +345,7 @@ export class LedgerView extends ItemView {
     const acts = top.createDiv({ cls: C("chips") });
     button(acts, "Add a bill", { icon: "plus", on: () => new BillModal(this.app, this.plugin, null).open() });
     button(acts, "Add income", { on: () => new BillModal(this.app, this.plugin, null, "income").open() });
-    button(acts, "Add a transfer", { on: () => new BillModal(this.app, this.plugin, null, "transfer").open() });
+    button(acts, "Add a regular transfer", { on: () => new BillModal(this.app, this.plugin, null, "transfer").open() });
 
     const drafts = d.bills.filter((b) => !b.active && !b.lastPosted);
     if (drafts.length) {
@@ -413,6 +420,7 @@ export class LedgerView extends ItemView {
     const acc = left.createDiv({ cls: C("card") });
     const ah = acc.createDiv({ cls: C("card-head") });
     ah.createDiv({ cls: C("card-title"), text: "Accounts" });
+    if (d.accounts.filter((a) => !a.closed).length > 1) button(ah, "Move money", { icon: "arrow-right-left", label: "Move money between accounts", on: () => new EntryModal(this.app, this.plugin, null, { move: true }).open() });
     button(ah, "Add", { icon: "plus", label: "Add an account", on: () => new AccountModal(this.app, this.plugin, null).open() });
     const open = d.accounts.filter((a) => !a.closed);
     if (!open.length) acc.createDiv({ cls: C("muted"), text: "No accounts yet." });

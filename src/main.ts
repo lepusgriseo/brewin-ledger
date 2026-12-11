@@ -67,6 +67,7 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
     this.addCommand({ id: "open", name: "Open the Ledger", callback: () => void this.openView() });
     this.addCommand({ id: "add", name: "Add an entry", callback: () => this.quickAdd() });
+    this.addCommand({ id: "move", name: "Move money between accounts", callback: () => this.quickAdd({ move: true }) });
     this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
     this.addCommand({ id: "plan", name: "Plan a cost", callback: () => this.unlocked(() => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open()) });
     this.addCommand({
@@ -92,7 +93,7 @@ export default class BrewinLedgerPlugin extends Plugin {
       const tab = TABS.find(([t]) => t === p.tab)?.[0];
       this.app.workspace.onLayoutReady(() => {
         if (tab) return void this.openView(tab);
-        void this.whenReady().then(() => this.quickAdd({ amount: Math.abs(toPence(p.amount ?? "") ?? 0) || undefined, what: p.what }));
+        void this.whenReady().then(() => this.quickAdd({ amount: Math.abs(toPence(p.amount ?? "") ?? 0) || undefined, what: p.what, move: !!p.move }));
       });
     });
     this.registerMarkdownCodeBlockProcessor("brewin-ledger", (src, el, ctx) => {

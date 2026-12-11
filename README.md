@@ -9,6 +9,8 @@ Keep track of your money in Obsidian: log what you spend in a few seconds, and s
 - **Bills.** Bills, salary and regular transfers post themselves on their date. What's still to come, what a year costs, which prices went up.
 - **Worth.** Accounts by group, net worth over time, goals and when you'll reach them.
 - **Ahead.** The next 12 months: income, bills, planned costs and everyday spending, with the lowest point. Try "what if I saved more" without changing anything.
+- **Move money between accounts.** From quick add, the Worth tab, an account, or a command. It's neither income nor spending, so your net worth doesn't change.
+- **Make anything repeat.** Set *Repeat* when you log an entry, and the next ones post themselves.
 - **Joint money, kept apart.** The joint account has its own view and budget. Mark something you bought for it as *For joint* and settle up later with one transfer.
 - **Balance check.** Type what the bank says. Any difference is added as an *Adjustment* you can see.
 - **A password, if you want one.** Encrypts the notes and locks the dashboard. You can still add an entry while it's locked.
@@ -38,7 +40,7 @@ A month's table: `| Date | Amount | What | Category | Account | For | Note | ID 
 **Settings → Password → Encrypt the Ledger.** You choose a password and save a recovery code. Do it on one device, let it sync, then unlock on the others. All of them need version 1.1 or later.
 
 - **If you lose both the password and the recovery code, the figures are gone.** Nobody can recover them.
-- Locked, the tab and the note block show only *Unlock* and *Add*. An entry added while locked is encrypted at once and can't be read back. When you unlock, it takes its category and account from the last entry by that name, or is listed to sort.
+- Locked, the tab and the note block show only *Unlock* and *Add*. An entry added while locked is encrypted at once and can't be read back. When you unlock, it takes its category and account from the last entry by that name, or is listed to sort. For money you moved, type part of each account's name; if it doesn't fit just one account, you're asked when you unlock.
 - It locks after 5 minutes unused (a setting), when Obsidian closes, and from the lock button. While unlocked, figures are covered when Obsidian isn't in front.
 - Encrypted notes can't be searched, edited by hand, or used in Bases and Dataview. Bills post when you unlock. Turning encryption off writes the plain notes back.
 - It doesn't hide that a ledger exists, roughly how many entries it has, or when it changed. It can't protect a device that's unlocked, or one with malware on it.
@@ -54,6 +56,9 @@ A month's table: `| Date | Amount | What | Category | Account | For | Note | ID 
 <summary><strong>How the figures work</strong></summary>
 
 - Moving money between your own accounts is neither income nor spending.
+- Accounts with a typed value change when you move money in or out, until you type the next value.
+- Posting happens while Obsidian is open and the Ledger is unlocked. Anything missed is caught up then, on its right date.
+- The Ledger only records. It never moves real money.
 - A card purchase counts on the day you buy. Paying the card off is a transfer.
 - A refund takes money off its category; it isn't income.
 - What you pay into the joint account counts as your spending, under *Joint*.
@@ -67,7 +72,7 @@ A month's table: `| Date | Amount | What | Category | Account | For | Note | ID 
 <details>
 <summary><strong>On a phone</strong></summary>
 
-`obsidian://brewin-ledger` opens quick add, so a home-screen shortcut to it logs a purchase without finding the app first. It can be filled in: `obsidian://brewin-ledger?amount=4.50&what=Coffee`. `obsidian://brewin-ledger?tab=bills` opens a tab (`month`, `bills`, `worth`, `ahead`).
+`obsidian://brewin-ledger` opens quick add, so a home-screen shortcut to it logs a purchase without finding the app first. It can be filled in: `obsidian://brewin-ledger?amount=4.50&what=Coffee`. `obsidian://brewin-ledger?tab=bills` opens a tab (`month`, `bills`, `worth`, `ahead`). Add `move=1` to start on *Moved*.
 
 </details>
 
@@ -86,7 +91,7 @@ Shows what's left to spend and the next two weeks' bills. Options, one per line:
 <details>
 <summary><strong>Commands</strong></summary>
 
-Open the Ledger · Add an entry · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
+Open the Ledger · Add an entry · Move money between accounts · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
 
 </details>
 

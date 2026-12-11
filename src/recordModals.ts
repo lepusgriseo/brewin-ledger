@@ -2,14 +2,15 @@
 
 import { App, Notice } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNERS, OWNER_LABEL, Owner, balance, isSetUp } from "./ledger";
-import { BILL_KIND_LABEL, Bill, BillKind, everyLabel, everyText, history, nextDate, parseEvery, slug } from "./bills";
+import { Account, GROUPS, OWNERS, OWNER_LABEL, Owner, balance, isSetUp, startOf } from "./ledger";
+import { BILL_KIND_LABEL, RHYTHMS, Bill, BillKind, everyLabel, everyText, history, nextDate, parseEvery, slug } from "./bills";
 import { Goal } from "./goals";
 import { accountFm, billFm, goalFm } from "./records";
 import { Category, Kind, Planned, same } from "./table";
 import { money, plainMoney, toPence } from "./money";
 import { isISO, niceDate, todayISO } from "./dates";
 import { LedgerStore } from "./store";
+import { EntryModal } from "./entryModal";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, readMoney, segments, selectField, textField } from "./ui";
 
 /** What you owe on a card is typed as a plain figure and kept as a minus. */
@@ -40,7 +41,7 @@ export class AccountModal extends LedgerModal {
         on: () => void this.run(async () => {
           const v = readMoney(actual);
           if (v === null) return false;
-          if (a.typed) await store.updateNote(a.path, { values: [...a.values.filter((x) => x.date !== today), { date: today, amount: v }].map((x) => `${x.date} ${plainMoney(x.amount)}`) }, `the value of ${a.name}`);
+          if (a.typed) await store.updateNote(a.path, { values: [...a.values.filter((x) => x.date !== today), { date: today, amount: startOf(a, v, store.data().rows, today) }].map((x) => `${x.date} ${plainMoney(x.amount)}`) }, `the value of ${a.name}`);
           else {
             const diff = await store.check(a, v * sign);
             new Notice(diff ? `${money(Math.abs(diff), settings.currency)} ${diff > 0 ? "more" : "less"} than the entries say. Added as an Adjustment.` : "It matches.");
@@ -49,6 +50,11 @@ export class AccountModal extends LedgerModal {
         }),
       });
     }
+
+    if (a && !a.closed && store.data().accounts.filter((x) => !x.closed).length > 1) button(el.createDiv({ cls: C("chips") }), "Move money", { icon: "arrow-right-left", on: () => {
+      this.close();
+      new EntryModal(this.app, this.plugin, null, { move: true, account: a.name }).open();
+    } });
 
     const form = el.createDiv({ cls: C("form") });
     const name = textField(form, "Name", a?.name ?? "");
@@ -103,12 +109,10 @@ export class AccountModal extends LedgerModal {
   }
 }
 
-const EVERY = ["week", "2 weeks", "4 weeks", "month", "2 months", "3 months", "6 months", "year", "2 years"];
-
 export class BillModal extends LedgerModal {
   private kind: BillKind;
   constructor(app: App, private plugin: BrewinLedgerPlugin, private bill: Bill | null, kind: BillKind = "bill") {
-    super(app, bill?.name ?? "New bill or income");
+    super(app, bill?.name ?? (kind === "transfer" ? "New regular transfer" : kind === "income" ? "New regular income" : "New bill"));
     this.kind = bill?.kind ?? kind;
   }
   onOpen(): void {
@@ -129,9 +133,9 @@ export class BillModal extends LedgerModal {
       this.draw();
     });
     const form = el.createDiv({ cls: C("form") });
-    const name = textField(form, "Name", b?.name ?? "");
+    const name = textField(form, this.kind === "transfer" ? "Name (optional)" : "Name", b?.name ?? "");
     const amount = textField(form, "Amount", b?.amount ? plainMoney(b.amount) : "", { money: true, placeholder: "0.00" });
-    const every = selectField(form, "How often", EVERY.map((e) => [e, everyLabel(parseEvery(e)!)]), b ? everyText(b.every) : "month");
+    const every = selectField(form, "How often", RHYTHMS.map((e) => [e, everyLabel(parseEvery(e)!)]), b ? everyText(b.every) : "month");
     const next = b?.starts ? (nextDate(b, today) ?? b.starts) : "";
     const starts = textField(form, "Next date", next, { type: "date" });
     const account = selectField(form, this.kind === "income" ? "Into" : "From", accountOptions(d.accounts, b?.account), b?.account || (accountOptions(d.accounts)[0]?.[0] ?? ""));
@@ -157,6 +161,7 @@ export class BillModal extends LedgerModal {
       {
         text: b && !b.active && !b.lastPosted ? "Start" : "Save",
         act: async () => {
+          if (this.kind === "transfer" && !name.value.trim() && to!.value) name.value = `To ${to!.value}`;
           if (!name.value.trim()) return void new Notice("Give it a name."), false;
           const a = readMoney(amount);
           if (a === null) return false;
@@ -366,7 +371,8 @@ export class SetupModal extends LedgerModal {
           const owner = r.owner.value as Owner;
           if (v === null && owner === r.a.owner) continue;
           const signed = v === null ? null : isCard(r.a.group) ? -v : v;
-          const next: Account = { ...r.a, owner, ...(signed === null ? {} : r.a.typed ? { values: [{ date: today, amount: signed }] } : { opening: signed, openingDate: today }) };
+          const start = signed === null ? null : startOf(r.a, signed, store.data().rows, today);
+          const next: Account = { ...r.a, owner, ...(start === null ? {} : r.a.typed ? { values: [{ date: today, amount: start }] } : { opening: start, openingDate: today }) };
           await store.updateNote(r.a.path, accountFm(next), "setting up accounts");
         }
         return true;

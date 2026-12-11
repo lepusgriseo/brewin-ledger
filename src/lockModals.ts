@@ -250,44 +250,51 @@ export class TurnOffModal extends LedgerModal {
 
 /** Quick add without the password. It offers nothing from the Ledger, and can't show what it has saved. */
 export class LockedAddModal extends LedgerModal {
-  private out = true;
+  private mode: "out" | "in" | "move" = "out";
   constructor(app: App, private plugin: BrewinLedgerPlugin, private pre: Prefill = {}) {
     super(app, "Add to the ledger", "entry-window");
+    if (pre.move) this.mode = "move";
   }
   onOpen(): void {
     this.draw();
   }
-  private draw(day = todayISO()): void {
+  private draw(day = todayISO(), keep?: { amount: string; what: string; note: string }): void {
     const el = this.contentEl;
     el.empty();
     const today = todayISO();
     const { store, settings } = this.plugin;
-    segments<"out" | "in">(el, "Kind of entry", [["out", "Spent"], ["in", "Received"]], this.out ? "out" : "in", (m) => (this.out = m === "out"));
+    const move = this.mode === "move";
+    segments<"out" | "in" | "move">(el, "Kind of entry", [["out", "Spent"], ["in", "Received"], ["move", "Moved"]], this.mode, (m) => {
+      this.mode = m;
+      this.draw(date.value, { amount: amount.value, what: what.value, note: note.value });
+    });
     const big = el.createDiv({ cls: C("amount") });
     big.createSpan({ text: settings.currency });
     const amount = big.createEl("input", { attr: { type: "text", inputmode: "decimal", placeholder: "0.00", "aria-label": "Amount", autocomplete: "off" } });
-    if (this.pre.amount) amount.value = plainMoney(this.pre.amount);
-    const what = textField(el, "What", this.pre.what ?? "", { placeholder: "Shop, person, thing…" });
+    amount.value = keep?.amount ?? (this.pre.amount ? plainMoney(this.pre.amount) : "");
+    const what = textField(el, move ? "What for (optional)" : "What", keep?.what ?? this.pre.what ?? "", { placeholder: move ? "Savings, cash out…" : "Shop, person, thing…" });
     const grid = el.createDiv({ cls: C("form") });
+    const from = move ? textField(grid, "From account", "", { placeholder: "Part of its name" }) : null;
+    const to = move ? textField(grid, "To account", "", { placeholder: "Part of its name" }) : null;
     const date = textField(grid, "Date", day, { type: "date" });
     const when = grid.createDiv({ cls: [C("chips"), C("when")] });
     for (const [t, v] of [["Today", today], ["Yesterday", addDays(today, -1)]]) chip(when, t, date.value === v, () => {
       date.value = v;
       for (const c of Array.from(when.children)) c.toggleClass("is-on", c.textContent === t);
     });
-    const joint = checkField(el, "For joint", false, "Bought with your money; the joint account pays you back.");
-    const note = textField(el, "Note (optional)", "");
-    el.createDiv({ cls: C("muted"), text: "The Ledger is locked. This is encrypted now, and gets its account and category when you unlock." });
+    const joint = this.mode !== "out" ? null : checkField(el, "For joint", false, "Bought with your money; the joint account pays you back.");
+    const note = textField(el, "Note (optional)", keep?.note ?? "");
+    el.createDiv({ cls: C("muted"), text: move ? "The Ledger is locked, so it can't list your accounts. If what you type doesn't fit just one, it asks when you unlock." : "The Ledger is locked. This is encrypted now, and gets its account and category when you unlock." });
     const save = async (): Promise<boolean> => {
       const a = readMoney(amount);
       if (a === null) return false;
       if (a <= 0) return void new Notice("Type an amount above zero. Spent or Received says which way it went."), amount.focus(), false;
-      if (!what.value.trim()) return void new Notice("Say what it was."), what.focus(), false;
+      if (!move && !what.value.trim()) return void new Notice("Say what it was."), what.focus(), false;
       if (!isISO(date.value)) return void new Notice("Pick a date."), false;
-      const e = { date: date.value, amount: this.out ? -a : a, what: what.value.trim(), joint: joint.checked && this.out, note: note.value.trim(), id: newId() };
+      const e = { date: date.value, amount: this.mode === "out" ? -a : a, what: what.value.trim(), joint: !!joint?.checked, note: note.value.trim(), id: newId(), ...(move ? { move: { from: from!.value.trim(), to: to!.value.trim() } } : {}) };
       await store.addLocked(e);
       this.pre = {};
-      new Notice(`${e.what}: ${money(a, settings.currency)}. Saved for when you unlock.`);
+      new Notice(`${e.what || "Moved"}: ${money(a, settings.currency)}. Saved for when you unlock.`);
       // Unlocked meanwhile, perhaps in another window: it can go straight in.
       await store.takeSealed();
       return true;
@@ -300,7 +307,7 @@ export class LockedAddModal extends LedgerModal {
       }),
     }));
     foot.prepend(button(foot, "Unlock instead", { on: () => {
-      const pre: Prefill = { what: what.value.trim() || undefined, amount: toPence(amount.value) ?? undefined };
+      const pre: Prefill = { move, what: what.value.trim() || undefined, amount: toPence(amount.value) ?? undefined };
       this.close();
       new UnlockModal(this.app, this.plugin, () => this.plugin.quickAdd(pre)).open();
     } }));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountIndex, balance, monthSummary, netWorth, rangeTotals, toSettle, unknownAccounts, worthOverTime } from "../src/ledger";
+import { accountIndex, balance, monthSummary, netWorth, rangeTotals, startOf, toSettle, unknownAccounts, worthOverTime } from "../src/ledger";
 import { ACCOUNTS, CATS, IX, acc, row } from "./helpers";
 
 const M = "2026-12";
@@ -18,6 +18,23 @@ test("balances: entries, transfers both ways, nothing before the opening date", 
 test("typed values hold until the next one", () => {
   const a = acc("Gold", { typed: true, opening: null, openingDate: null, values: [{ date: "2026-10-01", amount: 500 }, { date: "2026-12-01", amount: 700 }] });
   assert.deepEqual(["2026-09-30", "2026-11-30", "2026-12-01"].map((d) => balance(a, [], d)), [null, 500, 700]);
+});
+
+test("money moved into or out of a typed account counts until its next value", () => {
+  const a = acc("Gold", { typed: true, opening: null, openingDate: null, values: [{ date: "2026-10-01", amount: 500 }, { date: "2026-12-01", amount: 700 }] });
+  const rows = [row("2026-10-05", 100, { to: "Gold" }), row("2026-12-01", 40, { to: "Gold" }), row("2026-12-03", 30, { account: "Gold", to: "Main" })];
+  assert.deepEqual(["2026-10-04", "2026-11-30", "2026-12-01", "2026-12-03"].map((d) => balance(a, rows, d)), [500, 600, 740, 710]);
+  // Moving money between your own accounts never changes what you're worth.
+  const all = [...ACCOUNTS, a];
+  assert.equal(netWorth(all, rows, "2026-11-30"), netWorth(all, [], "2026-11-30"));
+});
+
+test("a value typed today includes what's logged today, and later entries still count", () => {
+  const before = [row("2026-12-03", 40, { to: "Gold" })];
+  const a = acc("Gold", { typed: true, opening: null, openingDate: null, values: [] });
+  a.values = [{ date: "2026-12-03", amount: startOf(a, 900, before, "2026-12-03") }];
+  assert.equal(balance(a, before, "2026-12-03"), 900);
+  assert.equal(balance(a, [...before, row("2026-12-03", 25, { to: "Gold" })], "2026-12-03"), 925);
 });
 
 test("transfers between your own accounts, and paying the card off, are neither income nor spending", () => {

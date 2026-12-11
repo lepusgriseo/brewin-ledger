@@ -49,16 +49,29 @@ export const isSetUp = (a: Account): boolean => (a.typed ? a.values.length > 0 :
 
 /** An account's balance at the end of a day; null before it was set up. */
 export function balance(a: Account, rows: Row[], on: string): number | null {
-  if (a.typed) return [...a.values].reverse().find((v) => v.date <= on)?.amount ?? null;
-  if (a.opening === null || !a.openingDate || a.openingDate > on) return null;
-  let b = a.opening;
-  for (const r of rows) {
-    if (r.date < a.openingDate || r.date > on) continue;
-    if (same(r.account, a.name)) b += r.to ? -r.amount : r.amount;
-    if (r.to && same(r.to, a.name)) b += r.amount;
+  if (a.typed) {
+    const v = [...a.values].reverse().find((x) => x.date <= on);
+    // Like an opening balance: what it held before that day's entries. `startOf` sees to that.
+    return v ? v.amount + moved(a, rows, v.date, on) : null;
   }
-  return b;
+  if (a.opening === null || !a.openingDate || a.openingDate > on) return null;
+  return a.opening + moved(a, rows, a.openingDate, on);
 }
+/** What an account's entries add up to, both dates included. */
+export function moved(a: Account, rows: Row[], from: string, to: string): number {
+  let sum = 0;
+  for (const r of rows) {
+    if (r.date < from || r.date > to) continue;
+    if (same(r.account, a.name)) sum += r.to ? -r.amount : r.amount;
+    if (r.to && same(r.to, a.name)) sum += r.amount;
+  }
+  return sum;
+}
+/**
+ * What an account held before today's entries, from what it holds now. Entries already logged today are
+ * in the figure you type, and ones logged later today aren't, so both come out right.
+ */
+export const startOf = (a: Account, now: number, rows: Row[], today: string): number => now - moved(a, rows, today, today);
 
 /** Your accounts added up; the joint account and other people's money aren't in it. */
 export function netWorth(list: Account[], rows: Row[], on: string): number | null {

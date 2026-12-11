@@ -11,7 +11,7 @@ import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEnt
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
 import { Codec, createKey, isDamaged, isEncrypted, openKey, readKeyNote, relock, Way } from "./crypto";
-import { Sealed, place, readSealed, usualAccount } from "./sealed";
+import { Sealed, place, placeMove, readSealed, sealedText, usualAccount } from "./sealed";
 import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
 import { UndoStack, stepLabel, undoAction } from "./undo";
@@ -37,6 +37,8 @@ export interface Data {
   extra: Row[];
   /** Entries added while locked that have no account to go to yet. */
   waiting: number;
+  /** Moves added while locked whose accounts weren't clear from what was typed. */
+  moves: Sealed[];
 }
 
 /**
@@ -69,6 +71,7 @@ export class LedgerStore {
   private bare = new Map<string, string>();
   private loading = false;
   private waiting = 0;
+  private moves: { line: string; s: Sealed }[] = [];
   /** Moves on with each lock and reload: work begun before it must not put figures back after it. */
   private turn = 0;
   private queue: Promise<unknown> = Promise.resolve();
@@ -148,6 +151,7 @@ export class LedgerStore {
     this.loading = false;
     this.files.forget();
     this.waiting = 0;
+    this.moves = [];
     this.memo = null;
   }
 
@@ -348,7 +352,7 @@ export class LedgerStore {
     await this.load();
     await this.takeSealed();
     if (this.shut.size) throw new Error("Some notes can't be opened. See what needs a look first.");
-    if (this.waiting) throw new Error("Entries added while locked are waiting for an account. Add one first.");
+    if (this.waiting || this.moves.length) throw new Error("Entries added while locked are still waiting. Finish those first.");
     await this.alone(async () => {
       for (const path of [...this.texts.keys()]) await this.files.decrypt(path);
       // The key last: until it's gone, unlocking puts things back as they were.
@@ -373,7 +377,12 @@ export class LedgerStore {
 
   /** Adds an entry without opening anything: it can be read only once the Ledger is unlocked. */
   async addLocked(e: Sealed): Promise<void> {
-    await this.files.addSealed(JSON.stringify(e));
+    await this.files.addSealed(sealedText(e));
+  }
+  /** Throws away a move that was added while locked and hasn't been finished. */
+  async dropMove(id: string): Promise<void> {
+    for (const m of this.moves.filter((x) => x.s.id === id)) await this.files.dropSealed(m.line);
+    await this.takeSealed();
   }
   private taking: Promise<number> | null = null;
   /** Brings in what was added while locked. Each leaves the waiting list only once it's in its month. */
@@ -387,6 +396,7 @@ export class LedgerStore {
     const all = await this.files.sealed();
     let n = 0;
     let waiting = 0;
+    const moves: { line: string; s: Sealed }[] = [];
     for (const { line, json } of all) {
       if (turn !== this.turn) return n;
       const s = readSealed(json);
@@ -397,14 +407,20 @@ export class LedgerStore {
         continue;
       }
       if (!d.rows.some((r) => r.id === s.id)) {
-        await this.put(place(s, d.payees, usual), null);
+        const e = s.move ? placeMove(s, d.accounts).entry : place(s, d.payees, usual);
+        if (!e) {
+          moves.push({ line, s });
+          continue;
+        }
+        await this.put(e, null);
         n++;
       }
       await this.files.dropSealed(line);
     }
     if (turn !== this.turn) return n;
-    if (n || waiting !== this.waiting) {
+    if (n || waiting !== this.waiting || moves.map((m) => m.line).join() !== this.moves.map((m) => m.line).join()) {
       this.waiting = waiting;
+      this.moves = moves;
       this.notify();
     }
     return n;
@@ -466,7 +482,7 @@ export class LedgerStore {
     for (const b of bills) {
       for (const n of [b.account, b.kind === "transfer" ? b.to : null]) if (b.active && n && !findAccount(ix, n)) problems.push({ path: b.path, line: 0, raw: "", why: `there's no account called "${n}"` });
     }
-    this.memo = { accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting };
+    this.memo = { accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 

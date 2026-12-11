@@ -1,7 +1,7 @@
 // Entries added while the Ledger is locked: what they hold, and where they go once it's opened. Pure.
 
-import { Account, Accounts, findAccount } from "./ledger";
-import { Entry, Row } from "./table";
+import { Account, Accounts, TRANSFER, findAccount } from "./ledger";
+import { Entry, Row, same } from "./table";
 import { Payee, exact } from "./payees";
 import { isISO } from "./dates";
 
@@ -13,14 +13,25 @@ export interface Sealed {
   joint: boolean;
   note: string;
   id: string;
+  /** Moved between accounts, named as they were typed: the Ledger's own list can't be shown while locked. */
+  move?: { from: string; to: string };
 }
 
+/**
+ * How it's saved. A move keeps its amount inside `move`, so version 1.1, which doesn't know about moves,
+ * leaves it waiting instead of filing it as money received.
+ */
+export function sealedText(s: Sealed): string {
+  const { amount, move, ...rest } = s;
+  return JSON.stringify(move ? { ...rest, move: { ...move, amount } } : { ...rest, amount });
+}
 export function readSealed(json: string | null): Sealed | null {
   if (!json) return null;
   try {
-    const v = JSON.parse(json) as Partial<Sealed>;
+    const v = JSON.parse(json) as Partial<Sealed> & { move?: { amount?: number } };
+    if (v.move) v.amount = v.move.amount;
     const ok = typeof v.date === "string" && isISO(v.date) && Number.isSafeInteger(v.amount) && typeof v.what === "string" && typeof v.id === "string" && !!v.id;
-    return ok ? { date: v.date!, amount: v.amount!, what: v.what!, joint: v.joint === true, note: typeof v.note === "string" ? v.note : "", id: v.id! } : null;
+    return ok ? { date: v.date!, amount: v.amount!, what: v.what!, joint: v.joint === true, note: typeof v.note === "string" ? v.note : "", id: v.id!, ...(v.move ? { move: { from: String(v.move.from ?? ""), to: String(v.move.to ?? "") } } : {}) } : null;
   } catch {
     return null;
   }
@@ -55,4 +66,25 @@ export function place(s: Sealed, payees: Payee[], usual: string): Entry {
     note: known ? s.note : s.note ? `${SORT}: ${s.note}` : SORT,
     id: s.id,
   };
+}
+
+/** The one account a typed name means: its name, or the only one with words starting like those. */
+export function matchAccount(typed: string, accounts: Account[]): string | null {
+  const open = accounts.filter((a) => !a.closed);
+  const words = typed.toLowerCase().split(/[^\p{L}\p{N}&]+/u).filter(Boolean);
+  if (!words.length) return null;
+  const exactly = open.find((a) => same(a.name, typed));
+  if (exactly) return exactly.name;
+  const has = open.filter((a) => {
+    const parts = a.name.toLowerCase().split(/[^\p{L}\p{N}&]+/u);
+    return words.every((w) => parts.some((p) => p.startsWith(w)));
+  });
+  return has.length === 1 ? has[0].name : null;
+}
+/** A move added while locked, once both accounts are certain; otherwise what's known, for you to finish. */
+export function placeMove(s: Sealed, accounts: Account[]): { entry: Entry | null; from: string | null; to: string | null } {
+  const from = matchAccount(s.move?.from ?? "", accounts);
+  const to = matchAccount(s.move?.to ?? "", accounts);
+  if (!from || !to || same(from, to)) return { entry: null, from, to: from && to ? null : to };
+  return { from, to, entry: { date: s.date, amount: Math.abs(s.amount), what: s.what || `To ${to}`, category: TRANSFER, account: from, to, for: "", note: s.note, id: s.id } };
 }
