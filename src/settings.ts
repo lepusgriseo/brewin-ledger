@@ -1,8 +1,9 @@
-import { App, PluginSettingTab, SettingDefinition, SettingDefinitionItem } from "obsidian";
+import { App, Platform, PluginSettingTab, SettingDefinition, SettingDefinitionItem } from "obsidian";
 import { group, note, settingRow } from "./settingDefs";
 import { BudgetModal } from "./recordModals";
 import { NewCodeModal, NewPasswordModal, TurnOffModal, TurnOnModal } from "./lockModals";
 import type BrewinLedgerPlugin from "./main";
+import { TestBackupModal, TestCodeModal } from "./testModals";
 
 /** How it behaves, and nothing about your money: no amounts, accounts or names are kept here. */
 export interface LedgerSettings {
@@ -13,8 +14,10 @@ export interface LedgerSettings {
   postBills: boolean;
   /** Minutes unused before an encrypted ledger locks itself. */
   lockAfter: number;
+  /** When the weekly money check was last done. A date, never an amount. */
+  weeklyDone: string;
 }
-export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5 };
+export const DEFAULT_SETTINGS: LedgerSettings = { folder: "Ledger", hub: "", currency: "£", postBills: true, lockAfter: 5, weeklyDone: "" };
 const LOCK_AFTER = [1, 5, 15, 30, 60];
 
 export function cleanSettings(raw: unknown): LedgerSettings {
@@ -26,6 +29,7 @@ export function cleanSettings(raw: unknown): LedgerSettings {
     currency: typeof r.currency === "string" ? r.currency : D.currency,
     postBills: typeof r.postBills === "boolean" ? r.postBills : D.postBills,
     lockAfter: LOCK_AFTER.includes(r.lockAfter as number) ? (r.lockAfter as number) : D.lockAfter,
+    weeklyDone: typeof r.weeklyDone === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.weeklyDone) ? r.weeklyDone : D.weeklyDone,
   };
 }
 
@@ -64,6 +68,7 @@ export class LedgerSettingTab extends PluginSettingTab {
           ),
           button("Password", "Needs the one you have now, or your recovery code.", "Change", () => new NewPasswordModal(this.app, this.plugin).open()),
           button("Recovery code", "Makes a new one. The old one stops working.", "New code", () => new NewCodeModal(this.app, this.plugin).open()),
+          button("Test the recovery code", "Checks that the code you saved opens the Ledger. Changes nothing.", "Test", () => new TestCodeModal(this.app, this.plugin).open()),
           button("Turn encryption off", "Writes every note back as plain text. Needs the password.", "Turn off", () => new TurnOffModal(this.app, this.plugin, again).open()),
         ];
     return [
@@ -94,6 +99,11 @@ export class LedgerSettingTab extends PluginSettingTab {
         ),
       ]),
       group("Password", lock),
+      ...(Platform.isDesktopApp ? [group("Backups", [
+        settingRow("Test the latest backup", "Opens the newest backup from this computer in memory and counts what's in it. Writes nothing.", (row) =>
+          row.addButton((b) => b.setButtonText("Test").onClick(() => this.plugin.unlocked(() => new TestBackupModal(this.app, this.plugin).open()))),
+        ),
+      ])] : []),
     ];
   }
 }

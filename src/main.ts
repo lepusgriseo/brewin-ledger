@@ -1,4 +1,7 @@
 import { MarkdownRenderChild, Notice, Plugin, WorkspaceLeaf } from "obsidian";
+import { SearchModal } from "./searchModal";
+import { WeeklyModal } from "./weeklyModal";
+import { TestBackupModal } from "./testModals";
 import { LEDGER_VIEW, LedgerView, TABS, Tab } from "./view";
 import { LedgerSettingTab, LedgerSettings, cleanSettings } from "./settings";
 import { LedgerStore } from "./store";
@@ -49,7 +52,7 @@ export default class BrewinLedgerPlugin extends Plugin {
       if (!this.store.isOpen) return null;
       const d = this.store.data();
       const today = todayISO();
-      const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, d.cats);
+      const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, this.store.catsAt(monthOf(today)));
       return { spent: s.spent, budget: s.budget, left: s.budget === null ? null : s.budget - s.spent - billsToCome(d.bills, d.ix, today), jointOwes: toSettle(d.rows, d.ix).total };
     },
     open: (tab?: Tab): Promise<void> => this.openView(tab),
@@ -71,6 +74,10 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addCommand({ id: "new-pot", name: "Add a pot to an account", callback: () => this.unlocked(() => new PotModal(this.app, this).open()) });
     this.addCommand({ id: "move", name: "Move money between accounts", callback: () => this.quickAdd({ move: true }) });
     this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
+    this.addCommand({ id: "nothing-spent", name: "Nothing spent today", callback: () => this.unlocked(() => void this.nothingSpent()) });
+    this.addCommand({ id: "test-backup", name: "Test the latest backup", callback: () => this.unlocked(() => new TestBackupModal(this.app, this).open()) });
+    this.addCommand({ id: "weekly", name: "Weekly money check", callback: () => this.unlocked(() => new WeeklyModal(this.app, this).open()) });
+    this.addCommand({ id: "search", name: "Search entries", callback: () => this.unlocked(() => new SearchModal(this.app, this).open()) });
     this.addCommand({ id: "plan", name: "Plan a cost", callback: () => this.unlocked(() => new PlannedModal(this.app, this, null, addMonths(monthOf(todayISO()), 1)).open()) });
     this.addCommand({
       id: "lock",
@@ -135,6 +142,14 @@ export default class BrewinLedgerPlugin extends Plugin {
     } catch (e) {
       console.error("Brewin Ledger: couldn't post what's due", e);
       new Notice(`Ledger couldn't post what's due: ${(e as Error).message}`);
+    }
+  }
+  async nothingSpent(): Promise<void> {
+    try {
+      await this.store.nothingSpent();
+      new Notice("Nothing spent today: logged.");
+    } catch (e) {
+      new Notice((e as Error).message);
     }
   }
   quickAdd(pre: Prefill = {}): void {

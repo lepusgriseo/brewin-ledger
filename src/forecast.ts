@@ -6,6 +6,7 @@ import { addDays, addMonths, daysBetween, isMonth, monthEnd, monthOf, monthStart
 import { Bill, Upcoming, upcoming } from "./bills";
 import { Account, Accounts, Side, balance, effect, findAccount, incomeNames, isPosted, monthSummary } from "./ledger";
 import { Category, Planned, Row, mainOf, same } from "./table";
+import { OtherBudget, budgetAt } from "./budgets";
 
 export interface AheadMonth {
   month: string;
@@ -57,6 +58,8 @@ export interface AheadInput {
   rows: Row[];
   bills: Bill[];
   cats: Category[];
+  /** Budgets for one month only, and from before a change. */
+  other?: OtherBudget[];
   planned: Planned[];
   months?: number;
   /** Pence a month moved out of everyday money on top of everything else. */
@@ -99,7 +102,7 @@ export function lookAhead(i: AheadInput): Ahead {
       }, 0) : 0;
     const billsIn = (name: string) => coming.filter((u) => monthOf(u.date) === month && billCategory(u, i.ix) !== null && same(billCategory(u, i.ix)!, name)).reduce((s, u) => s + u.amount, 0);
     let sum = 0;
-    for (const c of spendCats) {
+    for (const c of budgetAt(month, spendCats, (i.other ?? []).filter((o) => spendCats.some((s) => same(s.name, o.category))))) {
       if (c.mine !== null) {
         usedBudget = true;
         sum += Math.max(0, c.mine - billsIn(c.name) - spentIn(c.name));

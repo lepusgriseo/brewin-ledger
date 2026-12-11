@@ -102,3 +102,12 @@ test("cells: escaped bars, empty ones, and a row with no closing bar", () => {
   assert.deepEqual(splitRow("| a | b"), ["a", "b"]);
   assert.deepEqual(splitRow("| a | |"), ["a", ""]);
 });
+
+test("a renamed main category keeps its subcategory, and leaves others alone", async () => {
+  const { recategorise } = await import("../src/table");
+  const r: [string, string][] = [["Food", "Food & drink"]];
+  assert.equal(recategorise("Food", r), "Food & drink");
+  assert.equal(recategorise("food / Groceries", r), "Food & drink / Groceries");
+  assert.equal(recategorise("Fun", r), null);
+  assert.equal(recategorise("", r), null);
+});

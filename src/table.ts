@@ -46,12 +46,12 @@ export const joinRow = (cells: string[]): string => `| ${cells.map((c) => c.repl
 const isRule = (line: string): boolean => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line) && line.includes("-");
 
 /** The first table whose heading has every one of `need` (lower case), or null. */
-export function readTable(text: string, need: string[]): RawTable | null {
+export function readTable(text: string, need: string[], avoid: string[] = []): RawTable | null {
   const lines = text.split("\n");
   for (let i = 0; i + 1 < lines.length; i++) {
     if (!lines[i].includes("|") || !isRule(lines[i + 1])) continue;
     const columns = splitRow(lines[i]).map((c) => c.toLowerCase());
-    if (!need.every((n) => columns.includes(n))) continue;
+    if (!need.every((n) => columns.includes(n)) || avoid.some((n) => columns.includes(n))) continue;
     const rows: RawRow[] = [];
     let j = i + 2;
     for (; j < lines.length && lines[j].trim().startsWith("|"); j++) {
@@ -256,7 +256,7 @@ const BUDGET_NEED = ["category", "mine", "joint"];
 
 export function readBudget(text: string): Category[] {
   const out: Category[] = [];
-  for (const { cells: c } of readTable(text, BUDGET_NEED)?.rows ?? []) {
+  for (const { cells: c } of readTable(text, BUDGET_NEED, ["when"])?.rows ?? []) {
     if (!c.category || out.some((x) => same(x.name, c.category))) continue;
     out.push({
       name: c.category,
@@ -274,8 +274,12 @@ const budgetRow = (c: Category): string =>
 /** Budget.md with this list of categories; anything written around the table stays. */
 export function writeBudget(text: string, cats: Category[]): string {
   const table = [joinRow(["Category", "Kind", "Mine", "Joint", "Subcategories"]), "| --- | --- | ---: | ---: | --- |", ...cats.map(budgetRow)];
-  const t = readTable(text, BUDGET_NEED);
-  if (!t) return `${text.replace(/\s*$/, "")}\n\n${table.join("\n")}\n`;
+  const t = readTable(text, BUDGET_NEED, ["when"]);
+  if (!t) {
+    // Before the table of other months, if there is one, so it stays the first.
+    const at = text.search(/^## Other months/m);
+    return at < 0 ? `${text.replace(/\s*$/, "")}\n\n${table.join("\n")}\n` : `${text.slice(0, at)}${table.join("\n")}\n\n${text.slice(at)}`;
+  }
   const lines = text.split("\n");
   const start = t.lastLine - t.rows.length - 1;
   lines.splice(start, t.lastLine - start + 1, ...table);
@@ -322,6 +326,13 @@ export const same = (a: string, b: string): boolean => a.trim().toLowerCase() ==
 /** "Food & drink / Groceries" → "Food & drink". */
 export const mainOf = (category: string): string => category.split(/\s+\/\s+/)[0].trim();
 export const subOf = (category: string): string => category.split(/\s+\/\s+/).slice(1).join(" / ").trim();
+/** A category under its main category's new name, subcategory kept; null when it isn't that one. */
+export function recategorise(category: string, renames: [string, string][]): string | null {
+  const hit = renames.find(([from]) => category.trim() && same(mainOf(category), from));
+  if (!hit) return null;
+  const sub = subOf(category);
+  return sub ? `${hit[1]} / ${sub}` : hit[1];
+}
 
 // ── Two copies of one note ──────────────────────────────────────────────────
 

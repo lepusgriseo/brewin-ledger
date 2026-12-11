@@ -3,7 +3,7 @@
 
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNER_LABEL, Side, balance, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
+import { Account, GROUPS, OWNER_LABEL, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
 import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, priceChange, upcoming, yearly } from "./bills";
 import { billsToCome, lookAhead } from "./forecast";
 import { goalProgress } from "./goals";
@@ -17,6 +17,9 @@ import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
 import { FixModal, drawLocked } from "./lockModals";
 import { LooseModal } from "./receiptUi";
+import { SearchModal } from "./searchModal";
+import { WeeklyModal } from "./weeklyModal";
+import { weeklyDue } from "./weekly";
 import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
@@ -94,6 +97,7 @@ export class LedgerView extends ItemView {
     const undo = store.undoLabel();
     const u = iconButton(head, "undo-2", undo ? `Undo ${undo}` : "Nothing to undo", () => void this.plugin.undo());
     u.disabled = !undo;
+    if (store.isOpen && store.started) iconButton(head, "search", "Search entries", () => new SearchModal(this.app, this.plugin).open());
     if (store.mode === "open") iconButton(head, "lock", "Lock the Ledger", () => this.plugin.lock());
     button(head, "Add", { icon: "plus", cta: true, label: "Add to the ledger", on: () => this.plugin.quickAdd() });
     if (!store.ready) {
@@ -138,6 +142,7 @@ export class LedgerView extends ItemView {
       button(r, act, { on });
     };
     const waiting = d.accounts.filter((a) => !isSetUp(a) && !a.closed).length;
+    if (!waiting && weeklyDue(this.plugin.settings.weeklyDone, today)) line("Time for the weekly money check: about two minutes.", "Start", () => new WeeklyModal(this.app, this.plugin).open());
     if (waiting) line(`${waiting} account${waiting === 1 ? " needs" : "s need"} a balance.`, "Set up", () => new SetupModal(this.app, this.plugin).open());
     const drafts = d.bills.filter((b) => !b.active && !b.lastPosted).length;
     if (drafts && this.tab !== "bills") line(`${drafts} bill${drafts === 1 ? "" : "s"} to confirm.`, "Look", () => this.show("bills"));
@@ -207,7 +212,7 @@ export class LedgerView extends ItemView {
       this.render();
     });
 
-    const s = monthSummary(this.month, this.side, d.rows, d.ix, d.cats);
+    const s = monthSummary(this.month, this.side, d.rows, d.ix, this.plugin.store.catsAt(this.month));
     const cols = body.createDiv({ cls: C("cols") });
     const left = cols.createDiv();
     const hero = left.createDiv({ cls: [C("card"), C("hero")] });
@@ -290,6 +295,11 @@ export class LedgerView extends ItemView {
       this.render();
     } });
     else head.createDiv({ cls: C("muted"), text: `logged on ${daysLogged} day${daysLogged === 1 ? "" : "s"}` });
+    if (!this.only && this.month === monthOf(today) && !loggedOn(d.rows, today)) {
+      const r = card.createDiv({ cls: C("row") });
+      r.createDiv({ cls: [C("grow"), C("muted")], text: "Nothing logged today." });
+      button(r, "Nothing spent today", { icon: "check", on: () => void this.plugin.nothingSpent() });
+    }
     if (!rows.length) {
       card.createDiv({ cls: C("muted"), text: this.only ? "Nothing here." : "Nothing logged this month. Add takes a few seconds." });
       return;
@@ -316,6 +326,13 @@ export class LedgerView extends ItemView {
       }
       const e = card.createDiv({ cls: C("entry") });
       const main = e.createDiv({ cls: C("grow") });
+      if (isNoSpend(r)) {
+        e.addClass(C("is-nospend"));
+        main.createDiv({ cls: C("entry-what"), text: "Nothing spent" });
+        main.createDiv({ cls: C("muted"), text: "a day logged" });
+        tappable(e, `Nothing spent, ${dayLabel(r.date, today)}. Open to delete it`, () => new EntryModal(this.app, this.plugin, r).open());
+        continue;
+      }
       const name = main.createDiv({ cls: C("entry-what"), text: r.what || (r.to ? "Moved" : "No name") });
       const n = r.receipts?.length ?? 0;
       if (n) setIcon(name.createSpan({ cls: C("clip") }), "paperclip");
@@ -511,7 +528,7 @@ export class LedgerView extends ItemView {
 
   private drawAhead(body: HTMLElement, d: Data): void {
     const today = todayISO();
-    const a = lookAhead({ today, accounts: d.accounts, ix: d.ix, rows: d.rows, bills: d.bills, cats: d.cats, planned: d.planned, extraSaving: this.extra });
+    const a = lookAhead({ today, accounts: d.accounts, ix: d.ix, rows: d.rows, bills: d.bills, cats: d.cats, other: d.other, planned: d.planned, extraSaving: this.extra });
     const low = a.months.reduce((x, m) => (m.lowest < x.lowest ? m : x), a.months[0]);
     const hero = body.createDiv({ cls: [C("card"), C("hero")] });
     hero.createDiv({ cls: C("muted"), text: "Lowest your everyday money gets in the next 12 months" });

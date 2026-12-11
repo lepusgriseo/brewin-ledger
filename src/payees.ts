@@ -1,7 +1,7 @@
 // Quick add's memory: names you've typed before, with the category, account and side they last had. Pure.
 
 import { Row, same } from "./table";
-import { isPosted } from "./ledger";
+import { NO_SPEND, isPosted } from "./ledger";
 
 export interface Payee {
   what: string;
@@ -19,7 +19,7 @@ export function payees(rows: Row[]): Payee[] {
   for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
     const k = r.what.trim().toLowerCase();
     // Bills, balance checks and settling up aren't things you type again.
-    if (!k || isPosted(r) || r.for === "settle" || same(r.category, "Adjustment")) continue;
+    if (!k || isPosted(r) || r.for === "settle" || same(r.category, "Adjustment") || same(r.category, NO_SPEND)) continue;
     m.set(k, { what: r.what.trim(), category: r.category, account: r.account, to: r.to, joint: r.for === "joint" || r.for === "joint settled", income: !r.to && r.amount > 0, uses: (m.get(k)?.uses ?? 0) + 1, last: r.date });
   }
   return [...m.values()];

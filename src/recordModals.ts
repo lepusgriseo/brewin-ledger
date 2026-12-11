@@ -2,7 +2,7 @@
 
 import { App, Notice } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, GROUPS, OWNERS, OWNER_LABEL, Owner, balance, canSplit, findAccount, inPots, isSetUp, potsOf, startOf, whole } from "./ledger";
+import { Account, GROUPS, OWNERS, OWNER_LABEL, Owner, accountEntries, balance, canSplit, findAccount, inPots, isSetUp, potsOf, startOf, whole } from "./ledger";
 import { BILL_KIND_LABEL, RHYTHMS, Bill, BillKind, everyLabel, everyText, history, nextDate, parseEvery, slug } from "./bills";
 import { Goal } from "./goals";
 import { accountFm, billFm, goalFm } from "./records";
@@ -11,14 +11,18 @@ import { money, plainMoney, toPence } from "./money";
 import { isISO, niceDate, todayISO } from "./dates";
 import { LedgerStore } from "./store";
 import { EntryModal } from "./entryModal";
-import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, potLabel, readMoney, segments, selectField, tappable, textField } from "./ui";
+import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, iconButton, potLabel, readMoney, segments, selectField, sure, tappable, textField } from "./ui";
 
 /** What you owe on a card is typed as a plain figure and kept as a minus. */
-const isCard = (group: string): boolean => group === "Credit card";
+export const isCard = (group: string): boolean => group === "Credit card";
 
 export class AccountModal extends LedgerModal {
   constructor(app: App, private plugin: BrewinLedgerPlugin, private account: Account | null) {
     super(app, account?.name ?? "New account");
+  }
+  private drawEntries(box: HTMLElement, a: Account, hasPots: boolean, limit: number): void {
+    box.empty();
+    accountEntriesCard(box, this.plugin, a, hasPots, limit, () => this.close(), (n) => this.drawEntries(box, a, hasPots, n));
   }
 
   onOpen(): void {
@@ -71,6 +75,7 @@ export class AccountModal extends LedgerModal {
       for (const p of pots.filter((x) => !x.closed || balance(x, rows, today))) row(p.name, balance(p, rows, today), () => reopen(new AccountModal(this.app, this.plugin, p)));
       row("Not in a pot", balance(a, rows, today));
     }
+    if (a && ready) this.drawEntries(el.createDiv({ cls: C("card") }), a, pots.length > 0, 10);
     if (a && !a.closed) {
       const acts = el.createDiv({ cls: C("chips") });
       if (all.filter((x) => !x.closed).length > 1) button(acts, "Move money", { icon: "arrow-right-left", on: () => reopen(new EntryModal(this.app, this.plugin, null, { move: true, account: a.name })) });
@@ -139,9 +144,35 @@ export class AccountModal extends LedgerModal {
           return true;
         },
       },
-      a && !pots.length && !rows.some((r) => same(r.account, a.name) || (r.to && same(r.to, a.name))) ? { text: "Delete", act: () => store.trashNote(a.path) } : undefined,
+      a && !pots.length && !rows.some((r) => same(r.account, a.name) || (r.to && same(r.to, a.name))) ? { text: "Delete", ask: `Delete ${a.name}?`, act: () => store.trashNote(a.path) } : undefined,
     );
   }
+}
+
+/** Draws an account's entries with its running balance; adds to `account`'s window. */
+function accountEntriesCard(box: HTMLElement, plugin: BrewinLedgerPlugin, a: Account, hasPots: boolean, limit: number, close: () => void, more: (n: number) => void): void {
+  const list = accountEntries(a, plugin.store.data().rows);
+  const cur = (p: number) => money(p, plugin.settings.currency);
+  const today = todayISO();
+  const head = box.createDiv({ cls: C("card-head") });
+  head.createDiv({ cls: C("card-title"), text: "Entries" });
+  head.createDiv({ cls: C("muted"), text: list.length ? "balance after each" : "" });
+  if (hasPots) box.createDiv({ cls: C("muted"), text: "Money not in a pot. Each pot has its own." });
+  if (!list.length) box.createDiv({ cls: C("muted"), text: "Nothing logged here yet." });
+  for (const { row: r, change, after } of list.slice(0, limit)) {
+    const e = box.createDiv({ cls: C("entry") });
+    const main = e.createDiv({ cls: C("grow") });
+    main.createDiv({ cls: C("entry-what"), text: r.what || (r.to ? "Moved" : "No name") });
+    main.createDiv({ cls: C("muted"), text: [niceDate(r.date, today), r.to ? (same(r.account, a.name) ? `to ${r.to}` : `from ${r.account}`) : r.category || "No category"].join(" · ") });
+    const nums = e.createDiv({ cls: C("nums") });
+    nums.createDiv({ cls: [C("num"), ...(change > 0 ? ["is-in"] : [])], text: `${change > 0 ? "+" : ""}${cur(change)}` });
+    nums.createDiv({ cls: [C("num"), C("muted")], text: after === null ? "–" : cur(after) });
+    tappable(e, `Edit ${r.what || "entry"}, ${niceDate(r.date, today)}, ${cur(change)}${after === null ? "" : `, then ${cur(after)}`}`, () => {
+      close();
+      new EntryModal(plugin.app, plugin, r).open();
+    });
+  }
+  if (list.length > limit) button(box, `Show ${Math.min(30, list.length - limit)} more`, { on: () => more(limit + 30) });
 }
 
 /** A new pot in an account, with what goes in it. */
@@ -296,7 +327,7 @@ export class BillModal extends LedgerModal {
           return true;
         },
       },
-      b ? { text: "Delete", act: () => store.trashNote(b.path) } : undefined,
+      b ? { text: "Delete", ask: `Delete ${b.name}?`, act: () => store.trashNote(b.path) } : undefined,
     );
   }
 }
@@ -335,7 +366,7 @@ export class GoalModal extends LedgerModal {
           return true;
         },
       },
-      g ? { text: "Delete", act: () => store.trashNote(g.path) } : undefined,
+      g ? { text: "Delete", ask: `Delete the goal ${g.name}?`, act: () => store.trashNote(g.path) } : undefined,
     );
   }
 }
@@ -383,9 +414,11 @@ export class BudgetModal extends LedgerModal {
     const { store, settings } = this.plugin;
     const d = store.data();
     const cats: Category[] = d.cats.map((c) => ({ ...c, subs: [...c.subs] }));
+    // What each was called when the window opened, so a new name can be carried into entries, bills and plans.
+    const was = new Map<Category, string>(cats.map((c) => [c, c.name]));
     const hasJoint = d.accounts.some((a) => a.owner === "joint");
     const el = this.contentEl;
-    el.createDiv({ cls: C("muted"), text: "What each category may take a month, bills included. Leave it empty for no budget." });
+    el.createDiv({ cls: C("muted"), text: "What each category may take a month, bills included. Leave it empty for no budget. A change counts from this month: earlier months keep what they had." });
     const total = el.createDiv({ cls: C("card-title") });
     const list = el.createDiv({ cls: C("list") });
     const sum = () => {
@@ -437,7 +470,10 @@ export class BudgetModal extends LedgerModal {
         const named = cats.filter((c) => c.name);
         const twice = named.find((c, i) => named.findIndex((x) => same(x.name, c.name)) !== i);
         if (twice) return void new Notice(`${twice.name} is there twice.`), false;
-        await store.saveBudget(named);
+        const renames = named.filter((c) => was.has(c) && !same(was.get(c)!, c.name) && !named.some((x) => same(x.name, was.get(c)!))).map((c): [string, string] => [was.get(c)!, c.name]);
+        await store.saveBudget(named, "edit the budget", renames);
+        const n = await store.renameCategories(renames);
+        if (n) new Notice(`The new name is in ${n} entr${n === 1 ? "y, bill or plan" : "ies, bills and plans"} too.`);
         return true;
       },
     });
@@ -462,7 +498,9 @@ export class SetupModal extends LedgerModal {
       const amount = textField(row, isCard(a.group) ? "Owed today" : split ? "Today, with its pots" : a.typed ? "Worth today" : "Balance today", "", { money: true, placeholder: "0.00" });
       const owner = selectField(row, "Whose", OWNERS.map((o) => [o, OWNER_LABEL[o]]), a.owner);
       const item = { a, amount, owner, el: row };
-      if (!split) iconButton(row, "trash-2", `Remove ${a.name}`, () => void store.trashNote(a.path).then(() => {
+      if (!split) iconButton(row, "trash-2", `Remove ${a.name}`, () => void sure(this.app, `Remove ${a.name}?`).then(async (yes) => {
+        if (!yes) return;
+        await store.trashNote(a.path);
         rows.splice(rows.indexOf(item), 1);
         row.remove();
       }));

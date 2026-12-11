@@ -163,9 +163,9 @@ export class LedgerModal extends Modal {
     this.contentEl.empty();
   }
   /** The buttons at the bottom: anything destructive on the left, Save on the right. */
-  protected foot(save: { text: string; act: () => Promise<boolean | void> }, del?: { text: string; act: () => Promise<void> }): HTMLElement {
+  protected foot(save: { text: string; act: () => Promise<boolean | void> }, del?: { text: string; act: () => Promise<void>; ask?: string }): HTMLElement {
     const foot = this.contentEl.createDiv({ cls: C("foot") });
-    if (del) button(foot, del.text, { icon: "trash-2", cls: C("danger"), on: () => void this.run(del.act) });
+    if (del) button(foot, del.text, { icon: "trash-2", cls: C("danger"), on: () => void (del.ask ? sure(this.app, del.ask).then((yes) => (yes ? this.run(del.act) : undefined)) : this.run(del.act)) });
     foot.createDiv({ cls: C("grow") });
     this.go = button(foot, save.text, { cta: true, cls: C("save"), on: () => void this.run(save.act) });
     return foot;
@@ -192,4 +192,30 @@ export function readMoney(i: HTMLInputElement, what = "an amount", allowEmpty = 
   new Notice(`That isn't ${what}. Try something like 12.50.`);
   i.focus();
   return null;
+}
+
+/** Asks before something is deleted. True: go ahead. */
+export function sure(app: App, question: string, detail = "You can undo it from the Ledger's undo button.", yes = "Delete"): Promise<boolean> {
+  return new Promise((done) => new SureModal(app, question, detail, yes, done).open());
+}
+class SureModal extends LedgerModal {
+  private answered = false;
+  constructor(app: App, question: string, private detail: string, private yes: string, private done: (yes: boolean) => void) {
+    super(app, question);
+  }
+  onOpen(): void {
+    this.contentEl.createDiv({ cls: C("muted"), text: this.detail });
+    const foot = this.contentEl.createDiv({ cls: C("foot") });
+    foot.createDiv({ cls: C("grow") });
+    button(foot, "Cancel", { on: () => this.close() });
+    const go = button(foot, this.yes, { icon: "trash-2", cls: C("danger"), on: () => {
+      this.answered = true;
+      this.close();
+    } });
+    window.setTimeout(() => go.focus(), 50);
+  }
+  onClose(): void {
+    super.onClose();
+    this.done(this.answered);
+  }
 }

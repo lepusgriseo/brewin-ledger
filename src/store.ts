@@ -3,17 +3,19 @@
 // properties it means to change are touched.
 
 import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
-import { Account, Accounts, ADJUSTMENT, TRANSFER, accountIndex, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
+import { Account, Accounts, ADJUSTMENT, NO_SPEND, TRANSFER, accountIndex, isNoSpend, loggedOn, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
 import { Bill, due, posting } from "./bills";
 import { Goal } from "./goals";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
-import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, replaceLine, same, writeBudget } from "./table";
+import { Category, Entry, Planned, Problem, Row, addEntry, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
 import { Codec, createKey, isDamaged, isEncrypted, openKey, readKeyNote, relock, Way } from "./crypto";
 import { Sealed, place, placeMove, readSealed, sealedText, usualAccount } from "./sealed";
 import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
+import { OtherBudget, budgetAt, keepPast, readOther } from "./budgets";
+import { BackupReport, TarFile, checkBackup } from "./backupCheck";
 import { UndoStack, stepLabel, undoAction } from "./undo";
 import { ReceiptFiles } from "./receiptFiles";
 import { Attach, extOf, isCoded, isMatching } from "./receipts";
@@ -31,6 +33,8 @@ export interface Data {
   bills: Bill[];
   goals: Goal[];
   cats: Category[];
+  /** Budgets from before a change, and for one month only. */
+  other: OtherBudget[];
   planned: Planned[];
   payees: Payee[];
   /** Lines and notes that couldn't be read, or name an account with no note. */
@@ -394,6 +398,14 @@ export class LedgerStore {
     await this.load();
     return true;
   }
+  /** Whether a password or recovery code opens the Ledger. Nothing is kept or changed. */
+  async testSecret(secret: string, way: Way): Promise<boolean> {
+    const text = await this.files.keyText();
+    if (text === null) throw new Error("The Ledger's key note isn't here.");
+    return !!(await openKey(text, secret, way));
+  }
+  /** What a backup's files hold, opened with the key that's open now. */
+  testBackup = (files: TarFile[]): Promise<BackupReport> => checkBackup(files, this.files.codec);
   /** Changes the password or the recovery code. False: the secret given doesn't open it. */
   async newSecret(secret: string, way: Way, next: { way: Way; secret: string }): Promise<boolean> {
     const was = await this.files.keyText();
@@ -489,6 +501,7 @@ export class LedgerStore {
     const goals: Goal[] = [];
     const problems: Problem[] = [];
     let cats: Category[] = [];
+    let other: OtherBudget[] = [];
     let planned: Planned[] = [];
     let rows: Row[] = [];
     for (const [path, text] of [...this.texts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -497,7 +510,10 @@ export class LedgerStore {
       const name = path.split("/").pop()!.replace(/\.md$/, "");
       const note = (why: string | null) => why && problems.push({ path, line: 0, raw: "", why });
       text.split("\n").forEach((raw, line) => isDamaged(raw) && problems.push({ path, line, raw, why: "a line was damaged and can't be opened" }));
-      if (rel === "Budget.md") cats = readBudget(text);
+      if (rel === "Budget.md") {
+        cats = readBudget(text);
+        other = readOther(text);
+      }
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
         planned = r.planned;
@@ -531,7 +547,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -545,9 +561,10 @@ export class LedgerStore {
     this.wrote(turn, path, { before, after }, label);
   }
   /** Holds on to what was just written, unless the Ledger was locked meanwhile. */
-  private wrote(turn: number, path: string, r: { before: string | null; after: string }, label: string | null, fromPath?: string): void {
+  private wrote(turn: number, path: string, r: { before: string | null; after: string | null }, label: string | null, fromPath?: string): void {
     if (turn !== this.turn) return;
-    this.texts.set(path, r.after);
+    if (r.after === null) this.texts.delete(path);
+    else this.texts.set(path, r.after);
     this.memo = null;
     if (label !== null) this.undo.record({ path, ...(fromPath ? { fromPath } : {}), ...r, label }, Date.now());
   }
@@ -648,7 +665,19 @@ export class LedgerStore {
   }
 
   async add(e: Entry, files: Attach[] = []): Promise<void> {
-    await this.withFiles(e, files, (x) => this.put(x, `add ${e.what || "entry"}`));
+    const label = `add ${e.what || "entry"}`;
+    await this.withFiles(e, files, (x) => this.put(x, label));
+    // Something spent after all: that day's "nothing spent" goes.
+    if (!isNoSpend(e)) for (const r of this.data().rows.filter((x) => x.date === e.date && isNoSpend(x))) await this.edit(r.path, label, (t) => changeEntry(t, r, null));
+    this.notify();
+  }
+  /** Logs a day with nothing spent, so it counts as a day logged. */
+  async nothingSpent(date = todayISO()): Promise<void> {
+    const d = this.data();
+    if (loggedOn(d.rows, date)) throw new Error("Something's already logged that day.");
+    const account = usualAccount(d.rows, d.ix, d.accounts);
+    if (!account) throw new Error("Add an account first.");
+    await this.put({ date, amount: 0, what: NO_SPEND, category: NO_SPEND, account, to: null, for: "", note: "", id: newId() }, "log nothing spent");
     this.notify();
   }
   /** Changes an entry; a new date in another month moves its line to that month's note. */
@@ -783,9 +812,14 @@ export class LedgerStore {
     this.notify();
     return target;
   }
-  async trashNote(path: string): Promise<void> {
+  /** Moves a note to the bin. Undo writes it back. */
+  async trashNote(path: string, label = `delete ${path.split("/").pop()!.replace(/\.md$/, "")}`): Promise<void> {
+    if (!this.isOpen) throw new Error("The Ledger is locked.");
+    const turn = this.turn;
+    const before = await this.files.read(path);
     await this.files.bin(path);
-    if (this.texts.delete(path)) this.notify();
+    this.wrote(turn, path, { before, after: null }, before === null ? null : label);
+    this.notify();
   }
   /** Changes a line that couldn't be read, or takes it out; or a whole note's text, when it isn't one line. */
   async fix(path: string, at: { line: number; raw: string } | null, next: string | null): Promise<void> {
@@ -794,9 +828,51 @@ export class LedgerStore {
   }
   textOf = (path: string): string => this.texts.get(path) ?? "";
 
-  async saveBudget(cats: Category[], label = "edit the budget"): Promise<void> {
-    await this.edit(this.budgetPath, label, (t) => writeBudget(t, cats), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
+  /** The categories with the budgets they had in that month. */
+  catsAt = (month: string): Category[] => budgetAt(month, this.data().cats, this.data().other);
+  /** Saves the categories. Earlier months keep the budgets they had. */
+  async saveBudget(cats: Category[], label = "edit the budget", renames: [string, string][] = []): Promise<void> {
+    const before = this.data().cats;
+    const first = this.data().rows.reduce<string | null>((m, r) => (!m || r.date < m ? r.date : m), null);
+    const month = monthOf(todayISO());
+    await this.edit(this.budgetPath, label, (t) => writeBudget(keepPast(t, before, cats, month, first && monthOf(first), renames), cats), this.pageText("Budget", "What each category may take a month: yours, and the joint account's."));
     this.notify();
+  }
+  /** Main categories renamed: past entries, bills and planned costs follow, as one step to undo. */
+  async renameCategories(renames: [string, string][], label = "edit the budget"): Promise<number> {
+    const moved = renames.filter(([a, b]) => a && b && a !== b);
+    if (!moved.length) return 0;
+    let n = 0;
+    const d = this.data();
+    for (const month of new Set(d.rows.filter((r) => recategorise(r.category, moved) !== null).map((r) => r.path))) {
+      await this.edit(month, label, (t) =>
+        readMonth(month, t).rows.reduce((s, r) => {
+          const c = recategorise(r.category, moved);
+          if (c === null) return s;
+          n++;
+          return changeEntry(s, r, { ...r, category: c });
+        }, t),
+      );
+    }
+    for (const b of d.bills) {
+      const c = recategorise(b.category, moved);
+      if (c !== null) {
+        await this.setProps(b.path, { category: c }, label);
+        n++;
+      }
+    }
+    if (d.planned.some((p) => recategorise(p.category, moved) !== null)) {
+      await this.edit(this.plannedPath, label, (t) =>
+        readPlanned(this.plannedPath, t).planned.reduce((s, p) => {
+          const c = recategorise(p.category, moved);
+          if (c === null) return s;
+          n++;
+          return replaceLine(s, p, plannedLine({ ...p, category: c }));
+        }, t),
+      );
+    }
+    this.notify();
+    return n;
   }
   async addPlanned(p: Omit<Planned, "line" | "raw">): Promise<void> {
     if (!isMonth(p.when) && !/^\d{4}-\d{2}-\d{2}$/.test(p.when)) throw new Error("Pick a month.");

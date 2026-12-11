@@ -9,8 +9,8 @@ export interface UndoEntry {
   fromPath?: string;
   /** The text before the first write in this step; null when the step created the note. */
   before: string | null;
-  /** The text after the last write. */
-  after: string;
+  /** The text after the last write; null when the step deleted the note. */
+  after: string | null;
   label: string;
 }
 
@@ -69,6 +69,8 @@ export function stepLabel(step: UndoStep): string {
 export type UndoAction = { kind: "restore"; text: string; renameTo?: string } | { kind: "trash" } | { kind: "skip"; why: string };
 
 export function undoAction(entry: UndoEntry, current: string | null): UndoAction {
+  // Deleted by this step: it comes back, unless a new one has taken its name since.
+  if (entry.after === null) return current === null && entry.before !== null ? { kind: "restore", text: entry.before } : { kind: "skip", why: "there's a new one by that name" };
   if (current === null) return { kind: "skip", why: "it's gone" };
   if (current !== entry.after) return { kind: "skip", why: "it was edited since" };
   if (entry.before === null) return { kind: "trash" };

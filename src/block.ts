@@ -2,7 +2,7 @@
 // others; nothing is ever written into the note either way.
 
 import type BrewinLedgerPlugin from "./main";
-import { monthSummary, netWorth, rangeTotals, toSettle } from "./ledger";
+import { loggedOn, monthSummary, netWorth, rangeTotals, toSettle } from "./ledger";
 import { billsToCome } from "./forecast";
 import { upcoming } from "./bills";
 import { money } from "./money";
@@ -26,7 +26,7 @@ export function renderBlock(el: HTMLElement, plugin: BrewinLedgerPlugin, src: st
   }
   const d = store.data();
   const today = todayISO();
-  const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, d.cats);
+  const s = monthSummary(monthOf(today), "mine", d.rows, d.ix, store.catsAt(monthOf(today)));
   const owed = toSettle(d.rows, d.ix);
   const left = s.budget === null ? null : s.budget - s.spent - billsToCome(d.bills, d.ix, today);
   const head = root.createDiv({ cls: C("card-head") });
@@ -48,6 +48,7 @@ export function renderBlock(el: HTMLElement, plugin: BrewinLedgerPlugin, src: st
   if (owed.rows.length) lines.push(hide ? `${owed.rows.length} shared purchases to settle` : `joint owes you ${cur(owed.total)}`);
   if (lines.length) title.createDiv({ cls: C("muted"), text: lines.join(" · ") });
   if (owed.rows.length) button(head, "Settle up", { on: () => new SettleModal(plugin.app, plugin).open() });
+  if (!week && !loggedOn(d.rows, today)) button(head, "Nothing spent", { icon: "check", label: "Nothing spent today", on: () => void plugin.nothingSpent() });
   button(head, "Add", { icon: "plus", label: "Add to the ledger", on: () => plugin.quickAdd() });
   button(head, "Open", { label: "Open the Ledger", on: () => void plugin.openView() });
   if (s.budget && !hide) meter(root, ((s.budget - (left ?? 0)) / s.budget) * 100, "Budget used, with bills to come", (left ?? 0) < 0 ? "over" : "ok");

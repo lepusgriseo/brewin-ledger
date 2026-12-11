@@ -109,3 +109,35 @@ test("shared purchases paid back one by one come to exactly what was transferred
   const rows = bought.map((p, i) => row("2026-10-31", -p, { account: i ? "Card" : "Main", for: "joint" }));
   assert.equal(toSettle(rows, IX).total, 7935);
 });
+
+test("an account's entries, newest first, with the balance after each", async () => {
+  const { accountEntries, balance } = await import("../src/ledger");
+  const { acc, row } = await import("./helpers");
+  const a = acc("Main", { opening: 10000, openingDate: "2026-02-01" });
+  const rows = [
+    row("2026-01-20", -500, { what: "Before" }),
+    row("2026-02-03", -2000, { what: "Shop" }),
+    row("2026-02-05", 3000, { what: "Out", account: "Main", to: "Saver", category: "Transfer" }),
+    row("2026-02-06", 1500, { what: "In", account: "Saver", to: "Main", category: "Transfer" }),
+    row("2026-02-07", -100, { what: "Elsewhere", account: "Card" }),
+  ];
+  const list = accountEntries(a, rows);
+  assert.deepEqual(list.map((x) => x.row.what), ["In", "Out", "Shop", "Before"]);
+  assert.deepEqual(list.map((x) => x.change), [1500, -3000, -2000, -500]);
+  assert.deepEqual(list.map((x) => x.after), [6500, 5000, 8000, null]);
+  assert.equal(list[0].after, balance(a, rows, "2026-02-28"));
+  const t = acc("House", { typed: true, opening: null, openingDate: null, values: [{ date: "2026-02-04", amount: 50000 }] });
+  assert.deepEqual(accountEntries(t, [row("2026-02-05", 1000, { account: "House" })]).map((x) => x.after), [51000]);
+});
+
+test("a day with nothing spent counts as logged, and as nothing spent", async () => {
+  const { monthSummary, NO_SPEND, loggedOn } = await import("../src/ledger");
+  const { IX, CATS, row } = await import("./helpers");
+  const rows = [row("2026-12-02", 0, { what: NO_SPEND, category: NO_SPEND }), row("2026-12-03", -500)];
+  const s = monthSummary("2026-12", "mine", rows, IX, CATS);
+  assert.equal(s.daysLogged, 2);
+  assert.equal(s.spent, 500);
+  assert.ok(!s.lines.some((l) => l.name === NO_SPEND));
+  assert.equal(loggedOn(rows, "2026-12-02"), true);
+  assert.equal(loggedOn(rows, "2026-12-04"), false);
+});

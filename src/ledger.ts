@@ -41,6 +41,11 @@ export const ADJUSTMENT = "Adjustment";
 export const TRANSFER = "Transfer";
 export const OTHERS = "Other people";
 export const NO_CATEGORY = "No category";
+/** A day with nothing spent, logged so it counts: an entry of nothing in this category. */
+export const NO_SPEND = "Nothing spent";
+export const isNoSpend = (r: { amount: number; category: string; to?: string | null }): boolean => r.amount === 0 && !r.to && same(r.category, NO_SPEND);
+/** Whether anything was logged by hand that day, "nothing spent" included. */
+export const loggedOn = (rows: Row[], date: string): boolean => rows.some((r) => r.date === date && !isPosted(r));
 
 export type Accounts = Map<string, Account>;
 export const accountIndex = (list: Account[]): Accounts => new Map(list.map((a) => [a.name.trim().toLowerCase(), a]));
@@ -69,6 +74,30 @@ export function moved(a: Account, rows: Row[], from: string, to: string): number
   }
   return sum;
 }
+/** An account's own entries, newest first, each with what it held afterwards (null before it was set up). */
+export function accountEntries(a: Account, rows: Row[]): { row: Row; change: number; after: number | null }[] {
+  const mine = rows
+    .filter((r) => same(r.account, a.name) || (r.to && same(r.to, a.name)))
+    .sort((x, y) => x.date.localeCompare(y.date) || x.path.localeCompare(y.path) || x.line - y.line);
+  const out: { row: Row; change: number; after: number | null }[] = [];
+  let bal: number | null = null;
+  let from = "";
+  for (const r of mine) {
+    const change = r.to && same(r.to, a.name) && !same(r.account, a.name) ? r.amount : r.to ? -r.amount : r.amount;
+    if (a.typed) {
+      // Each typed value is what it held before that day's entries.
+      const v = [...a.values].reverse().find((x) => x.date <= r.date);
+      if (v && v.date !== from) {
+        bal = v.amount;
+        from = v.date;
+      }
+    } else if (bal === null && a.opening !== null && a.openingDate && r.date >= a.openingDate) bal = a.opening;
+    if (bal !== null) bal += change;
+    out.push({ row: r, change, after: bal });
+  }
+  return out.reverse();
+}
+
 /**
  * What an account held before today's entries, from what it holds now. Entries already logged today are
  * in the figure you type, and ones logged later today aren't, so both come out right.
@@ -167,6 +196,7 @@ export function effect(r: Row, side: Side, ix: Accounts, income: Set<string>): E
     if (from === "joint") return { kind: "income", category: to === "me" ? "Paid in by me" : "Paid in by others", amount: -r.amount };
     return NONE;
   }
+  if (isNoSpend(r)) return NONE;
   const forJoint = from === "me" && (r.for === "joint" || r.for === "joint settled");
   if (side === "mine" ? from !== me || forJoint : from !== me && !forJoint) return NONE;
   const category = mainOf(r.category) || NO_CATEGORY;
@@ -216,7 +246,7 @@ export function monthSummary(month: string, side: Side, rows: Row[], ix: Account
       s.spent += e.amount;
       add(spent, e.category, e.amount);
     } else if (e.kind === "adjustment") s.adjusted += e.amount;
-    if (e.kind !== "none" && !isPosted(r)) days.add(r.date);
+    if ((e.kind !== "none" || (isNoSpend(r) && side === "mine")) && !isPosted(r)) days.add(r.date);
   }
   s.daysLogged = days.size;
   s.incomeBy = [...incomeBy].map(([name, amount]) => ({ name, amount }));

@@ -1,120 +1,294 @@
 # Brewin Ledger
 
-Keep track of your money in Obsidian: log what you spend in a few seconds, and see where it goes, what's coming out, what you're worth and what the months ahead cost. Everything is a plain note or a table in one, readable and editable by hand.
+Keep track of your money in Obsidian. Log what you spend in a few seconds, and see where it goes, what's
+coming out and what you're worth. Everything is a plain note or table you can read and edit by hand.
+
+It only records. It never moves real money.
+
+---
 
 ## At a glance
 
-- **Quick add.** Amount, what, Save. A payee you've used before brings its category and account back.
-- **Month.** What's left to spend after the bills still to come, a bar per category against its budget, and the entries by day with a total for each day and week.
-- **Bills.** Bills, salary and regular transfers post themselves on their date. What's still to come, what a year costs, which prices went up.
-- **Worth.** Accounts by group, net worth over time, goals and when you'll reach them.
-- **Ahead.** The next 12 months: income, bills, planned costs and everyday spending, with the lowest point. Try "what if I saved more" without changing anything.
-- **Pots.** Split an account into parts: an ISA with a holiday pot and a small emergency fund. Each has its own balance, and the account shows them added up.
-- **Move money between accounts.** From quick add, the Worth tab, an account, or a command. It's neither income nor spending, so your net worth doesn't change.
-- **Make anything repeat.** Set *Repeat* when you log an entry, and the next ones post themselves.
-- **Receipts and invoices.** Add a photo or a PDF to any entry. It's renamed to match: `2026-12-11 Corner shop 45.20.jpg`.
-- **Joint money, kept apart.** The joint account has its own view and budget. Mark something you bought for it as *For joint* and settle up later with one transfer.
-- **Balance check.** Type what the bank says. Any difference is added as an *Adjustment* you can see.
-- **A password, if you want one.** Encrypts the notes and locks the dashboard. You can still add an entry while it's locked.
-- **Undo** for every change.
+**Log**
+- [**Quick add**](#quick-add): amount, what, Save.
+- [**Bills and repeats**](#bills-and-repeats) that post themselves on their date.
+- [**Moving money**](#moving-money) between your accounts.
+- [**Receipts and invoices**](#receipts-and-invoices) on any entry.
+- **Nothing spent today:** one tap, and a day with no spending still counts as logged.
 
-<details>
-<summary><strong>The notes</strong></summary>
+**See**
+- [**Month**](#month): what's left to spend, and each category against its budget.
+- [**Worth**](#worth): accounts, net worth and goals.
+- [**Ahead**](#ahead): the next 12 months.
+- [**Search**](#search) every entry, in every month.
+- [**Weekly money check**](#weekly-money-check): about two minutes on a Sunday.
 
-All in one folder (a setting):
+**Share and protect**
+- [**Joint money**](#joint-money), kept apart from yours.
+- [**A password**](#a-password), if you want one.
+- **Undo** for every change, deleted bills, goals and accounts included. It asks before deleting them.
 
-| Path | Holds |
+## Installing
+
+Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/brewin-ledger/`, then enable
+**Brewin Ledger** under *Settings → Community plugins*.
+
+## Getting started
+
+1. Open it from the wallet icon in the ribbon.
+2. Add your accounts, with what's in each today.
+3. Add your bills and your salary.
+4. Log what you spend with **＋**.
+5. Give your categories a monthly budget when you're ready.
+
+---
+
+## Features in more detail
+
+Each section says what the feature is for. Open **More** for the details.
+
+### Quick add
+
+Amount, what, Save. Someone you've paid before brings their category and account back.
+
+<details><summary>More</summary>
+
+On a phone, make a home-screen shortcut to one of these:
+
+| Link | Does |
 | --- | --- |
-| `Transactions/2026-12.md` | One note a month, one row per transaction |
-| `Accounts/*.md` | One note per account: bank, group, whose it is, opening balance and date, or values typed in by hand |
-| `Bills/*.md` | One note per bill, income or regular transfer |
-| `Goals/*.md` | Target, date, the accounts that count |
-| `Receipts/*` | Pictures and PDFs, named after their entries |
-| `Budget.md` | Categories with monthly amounts, yours and the joint account's |
-| `Planned.md` | One-off costs still to come |
-
-A month's table: `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is negative. A transfer has `From → To` as its account. A row that can't be read is left as written and listed under *Needs a look*.
+| `obsidian://brewin-ledger` | opens quick add |
+| `obsidian://brewin-ledger?amount=4.50&what=Coffee` | opens it filled in |
+| `obsidian://brewin-ledger?move=1` | opens it on *Moved* |
+| `obsidian://brewin-ledger?tab=bills` | opens a tab: `month`, `bills`, `worth`, `ahead` |
 
 </details>
 
-<details>
-<summary><strong>Receipts and invoices</strong></summary>
+### Bills and repeats
 
-Add them when you log an entry, or open the entry later. On a phone, *Take a photo* or *Choose a file*. On a computer, pick, paste or drop one.
+Bills, salary and regular transfers post themselves. See what's still to come, what a year costs and which
+prices went up.
 
-- The file is named after the entry's date, what it was and the amount. Change the entry and the file's name changes with it. A second one that would have the same name gets `(2)`.
-- Pictures are saved as JPEGs of up to 4 megapixels, usually under 1 MB, without the place and time a camera adds. The original isn't changed. PDFs are kept as they are, up to 25 MB.
-- Deleting an entry, or taking a receipt off it, deletes the file. Undo brings it back.
-- A picture or PDF put in `Receipts` by hand is listed as having no entry, so you can make one from it.
-- **When the Ledger is encrypted**, so are its receipts, and their files are kept under codes: a name would give the entry away. You still see the matching name in the Ledger, and *Save a copy* uses it. The copy isn't encrypted. Turning encryption off names every file to match. You can add one while the Ledger is locked.
-- **Sync:** turn on *Images* and *PDFs* under Settings → Sync on each device. Sync's Standard plan leaves out files over 5 MB.
+<details><summary>More</summary>
 
-</details>
-
-<details>
-<summary><strong>Encryption and the password</strong></summary>
-
-**Settings → Password → Encrypt the Ledger.** You choose a password and save a recovery code. Do it on one device, let it sync, then unlock on the others. All of them need version 1.1 or later.
-
-- **If you lose both the password and the recovery code, the figures are gone.** Nobody can recover them.
-- Locked, the tab and the note block show only *Unlock* and *Add*. An entry added while locked is encrypted at once and can't be read back. When you unlock, it takes its category and account from the last entry by that name, or is listed to sort. For money you moved, type part of each account's name; if it doesn't fit just one account, you're asked when you unlock.
-- It locks after 5 minutes unused (a setting), when Obsidian closes, and from the lock button. While unlocked, figures are covered when Obsidian isn't in front.
-- Encrypted notes can't be searched, edited by hand, or used in Bases and Dataview. Bills post when you unlock. Turning encryption off writes the plain notes back.
-- It doesn't hide that a ledger exists, roughly how many entries and receipts it has, whether a receipt is a picture or a PDF and about how big, or when it changed. It can't protect a device that's unlocked, or one with malware on it.
-- Plain copies from before you turned it on can remain in File recovery, Sync's version history, git and backups.
-
-**How.** A random key encrypts each line with AES-256-GCM, and file names become codes. `Key.md` holds that key, locked by your password and by the recovery code (PBKDF2-SHA256, 600,000 rounds). It's safe to sync and back up, and must never be deleted. Notes are encrypted by line, rather than as one block, so Sync can still merge entries added on two devices. Entries added while locked use a public key (ECDH P-256), and so does each receipt, which has a key of its own. Only the browser's built-in Web Crypto is used.
-
-**Without Obsidian.** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`. Receipts are written out under their matching names.
-
-</details>
-
-<details>
-<summary><strong>How the figures work</strong></summary>
-
-- Moving money between your own accounts is neither income nor spending.
-- Accounts with a typed value change when you move money in or out, until you type the next value.
-- A pot is an account with `pot of: "[[ISA]]"`. Filling one moves money out of its account, so your net worth doesn't change. The account's total is its own balance plus its pots, and that total is what you check against the bank.
-- Pots take their account's bank, group and owner, and its interest unless they have their own. Closing a pot puts what's left back.
-- A goal kept in an account counts its pots. A goal can also be kept in one pot.
-- Posting happens while Obsidian is open and the Ledger is unlocked. Anything missed is caught up then, on its right date.
-- The Ledger only records. It never moves real money.
-- A card purchase counts on the day you buy. Paying the card off is a transfer.
-- A refund takes money off its category; it isn't income.
-- What you pay into the joint account counts as your spending, under *Joint*.
-- A *For joint* purchase isn't your spending. It's owed to you until you settle up.
-- The joint account and other people's accounts aren't in your net worth.
+- Set *Repeat* on any entry, and the next ones post themselves.
+- Posting happens while Obsidian is open and the Ledger is unlocked. Anything missed is caught up on its right
+  date.
 - A bill dated the 31st falls on the last day of a shorter month.
 - If two devices post the same bill, it counts once. A posting you delete doesn't come back.
 
 </details>
 
-<details>
-<summary><strong>On a phone</strong></summary>
+### Moving money
 
-`obsidian://brewin-ledger` opens quick add, so a home-screen shortcut to it logs a purchase without finding the app first. It can be filled in: `obsidian://brewin-ledger?amount=4.50&what=Coffee`. `obsidian://brewin-ledger?tab=bills` opens a tab (`month`, `bills`, `worth`, `ahead`). Add `move=1` to start on *Moved*.
+Moving money between your own accounts is neither income nor spending, so your net worth doesn't change.
+
+### Receipts and invoices
+
+Add a photo or a PDF to any entry. It's renamed to match: `2026-12-11 Corner shop 45.20.jpg`.
+
+<details><summary>More</summary>
+
+- Take a photo or choose a file on a phone. Pick, paste or drop one on a computer.
+- If the entry changes, so does the file's name. A second file with the same name gets `(2)`.
+- Pictures are saved as JPEGs of up to 4 megapixels, without the place and time a camera adds. PDFs are kept as
+  they are, up to 25 MB.
+- Deleting an entry deletes its receipts. Undo brings them back.
+- A file you put in `Receipts` by hand is listed as having no entry, so you can make one from it.
+- **Obsidian Sync:** turn on *Images* and *PDFs* on each device. Its Standard plan leaves out files over 5 MB.
 
 </details>
 
-<details>
-<summary><strong>In a note</strong></summary>
+### Month
 
-````markdown
-```brewin-ledger
+What's left to spend after the bills still to come, a bar for each category, and your entries by day and week.
+
+<details><summary>More</summary>
+
+- A card purchase counts on the day you buy. Paying the card off is a transfer.
+- A budget change counts from this month. Earlier months keep the budget they had, kept in `Budget.md`
+  under *Other months*.
+- Renaming a category renames it in past entries, bills and planned costs too.
+- *Nothing spent today* logs a day with nothing spent. Spend something later that day and it goes.
+- A refund takes money off its category. It isn't income.
+
+</details>
+
+### Worth
+
+Your accounts by group, net worth over time, and when you'll reach your goals.
+
+<details><summary>More</summary>
+
+- **Pots** split an account into parts, each with its own balance: an ISA with a holiday pot. The account shows
+  them added up.
+  - Filling a pot moves money out of its account's own balance. Closing one puts it back.
+  - A pot takes its account's bank, group, owner and interest, unless it has its own interest.
+- **Goals** can be kept in an account, with its pots, or in one pot.
+- **Balance check:** type what the bank says. Any difference is added as an *Adjustment* you can see.
+- Open an account to see its entries, with the balance after each.
+- An account with a typed value changes when you move money in or out, until you type the next value.
+
+</details>
+
+### Ahead
+
+The next 12 months of income, bills, planned costs and everyday spending, with the lowest point. Try "what if I
+saved more" without changing anything.
+
+### Search
+
+Find any entry by its name, amount, account, category, note or date, or by whether it has a receipt.
+
+<details><summary>More</summary>
+
+- Every word must match: `tesco groceries` finds both.
+- `>50`, `<10` or `=12.50` match amounts. `2026-11` or `november` match a month.
+- The total in and out of what's found is shown above the list. Tap one to open it.
+
+</details>
+
+### Weekly money check
+
+Four steps, about two minutes. The Ledger offers it on Sundays, or after a week without one.
+
+<details><summary>More</summary>
+
+1. **Sort:** entries added while locked whose category or account was a guess.
+2. **Balances:** accounts not checked in the last week. Type what the bank says.
+3. **Bills:** amounts to confirm, draft bills, and what's due this week.
+4. **Settle up** with the joint account.
+
+Each step says when there's nothing to do. *Done for this week* stops it being offered until next Sunday.
+
+</details>
+
+### Joint money
+
+The joint account has its own view and budget. Mark something you bought for it as *For joint*, and settle up
+later with one transfer.
+
+<details><summary>More</summary>
+
+- What you pay into the joint account counts as your spending, under *Joint*.
+- A *For joint* purchase isn't your spending. It's owed to you until you settle up.
+- The joint account and other people's accounts aren't in your net worth.
+
+</details>
+
+### A password
+
+Encrypts the notes and locks the dashboard. You can still add an entry while it's locked.
+
+**If you lose both the password and the recovery code, the figures are gone.** Nobody can recover them.
+
+<details><summary>More</summary>
+
+**Turning it on:** *Settings → Password → Encrypt the Ledger*. Choose a password and save the recovery code. Do
+it on one device, let it sync, then unlock on the others. All of them need version 1.1 or later.
+
+**While it's on**
+
+- It locks after 5 minutes unused (a setting), when Obsidian closes, and from the lock button. While unlocked,
+  figures are covered when Obsidian isn't in front.
+- An entry added while locked can't be read back until you unlock. Then it takes its category and account from
+  the last entry by that name, or is listed for you to sort.
+- Encrypted notes can't be searched, edited by hand or used in Bases and Dataview. Bills post when you unlock.
+- Receipts are encrypted too, under coded names. *Save a copy* writes a plain one.
+- Turning it off writes the plain notes back.
+
+**What it doesn't hide**
+
+- That a ledger exists, roughly how many entries and receipts it has, the kind and rough size of a receipt, and
+  when anything changed.
+- Anything on a device that's unlocked or has malware.
+- Plain copies from before: file recovery, Sync's version history, git and backups.
+
+**How it works**
+
+- A random key encrypts each line with AES-256-GCM. Working line by line lets Sync merge entries from two
+  devices.
+- `Key.md` holds that key, locked by your password and by the recovery code (PBKDF2-SHA256, 600,000 rounds).
+  It's safe to sync and back up. Never delete it.
+- Entries added while locked use a public key (ECDH P-256), and so does each receipt.
+- It uses only the browser's built-in Web Crypto.
+
+**Testing:** *Settings → Password → Test the recovery code* checks the code you saved opens it. *Settings →
+Backups → Test the latest backup*, on a computer, opens the newest backup in memory with your key and counts
+what's in it. Neither changes anything.
+
+**Without Obsidian:** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup
+of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
+
+</details>
+
+---
+
+## Settings
+
+The folder, a note that new ones link up to, the currency, whether bills post themselves, the password (with how
+soon it locks, and a test of the recovery code), and on a computer a test of the latest backup.
+
+---
+
+## Reference
+
+### The notes
+
+All in one folder (`Ledger` by default).
+
+<details><summary>More</summary>
+
+| Path | Holds |
+| --- | --- |
+| `Transactions/2026-12.md` | a month, one row per entry |
+| `Accounts/*.md` | one per account or pot: bank, group, owner, opening balance and date, or typed values |
+| `Bills/*.md` | one per bill, income or regular transfer |
+| `Goals/*.md` | target, date and the accounts that count |
+| `Receipts/*` | pictures and PDFs |
+| `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months* |
+| `Planned.md` | one-off costs still to come |
+
+A month's table is `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is
+negative. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. A row that can't be read is
+left as written and listed under *Needs a look*.
+
+</details>
+
+### In a note
+
+A `brewin-ledger` code block shows what's left to spend and the next two weeks' bills.
+
+<details><summary>More</summary>
+
+Options, one per line: `show: week` for the days logged this week, `amounts: no` to leave out every figure. It
+writes nothing into the note.
+
+</details>
+
+### Commands
+
+Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Add an account · Add a
+pot to an account · Move money between accounts · Settle up with the joint account · Plan a cost · Test the latest
+backup · Lock the Ledger · Undo the last change
+
+### Network use
+
+None.
+
+### Vault access
+
+It reads and writes only its own folder. On a computer, *Test the latest backup* reads the backup folder you
+name, and writes nothing. Its settings hold no amounts, account names or payees. Unless you turn
+on encryption, your figures are plain text, so keep the folder out of any git repository you back up to.
+
+### Building
+
+```bash
+npm install
+npm test
+npm run build
+npm run tool     # the rescue tool
 ```
-````
 
-Shows what's left to spend and the next two weeks' bills. Options, one per line: `show: week` for the days logged this week, `amounts: no` to leave out every figure. The block writes nothing into the note.
-
-</details>
-
-<details>
-<summary><strong>Commands</strong></summary>
-
-Open the Ledger · Add an entry · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account · Plan a cost · Lock the Ledger · Undo the last change
-
-</details>
-
-## Privacy
-
-The plugin makes no network requests. It reads and writes only its own folder, and its settings hold no amounts, account names or payees. Unless you turn on encryption, your figures are plain text in the vault: if the vault is backed up to a git host, keep the folder out of it.
+MIT licensed.
