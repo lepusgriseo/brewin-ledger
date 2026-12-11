@@ -141,6 +141,23 @@
 .brewin-ledger-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
 .brewin-ledger-setup-row .brewin-ledger-card-title { grid-column: 1 / -1; }
 
+/* ── Receipts ──────────────────────────────────────────────────────────────── */
+.brewin-ledger-clip { display: inline-flex; margin-inline-start: 6px; vertical-align: -2px; color: var(--text-muted); }
+.brewin-ledger-clip svg { width: 14px; height: 14px; }
+.brewin-ledger-receipts { display: grid; gap: 6px; min-width: 0; }
+.brewin-ledger-receipts .brewin-ledger-list:empty { display: none; }
+.brewin-ledger-receipt { min-width: 0; }
+.brewin-ledger-window .brewin-ledger-receipt .brewin-ledger-receipt-see { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: auto; padding: 4px; border: none; box-shadow: none; background: transparent; text-align: start; white-space: normal; cursor: pointer; }
+.brewin-ledger-window .brewin-ledger-receipt .brewin-ledger-receipt-see:focus-visible { outline: 2px solid var(--interactive-accent); }
+.brewin-ledger-receipt-thumb { flex: 0 0 44px; height: 44px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; border: 1px solid var(--background-modifier-border); color: var(--text-muted); }
+.brewin-ledger-receipt-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.brewin-ledger-receipt-page { max-height: 65vh; overflow: auto; border-radius: 8px; border: 1px solid var(--background-modifier-border); cursor: zoom-in; display: grid; gap: 8px; justify-items: center; }
+.brewin-ledger-receipt-page.is-big { cursor: zoom-out; justify-items: start; }
+.brewin-ledger-receipt-page:focus-visible { outline: 2px solid var(--interactive-accent); }
+.brewin-ledger-receipt-page img, .brewin-ledger-receipt-page canvas { display: block; max-width: 100%; height: auto; }
+.brewin-ledger-receipt-page:not(.is-big) img { max-height: 64vh; object-fit: contain; }
+.brewin-ledger-receipt-page.is-big img, .brewin-ledger-receipt-page.is-big canvas { max-width: none; }
+
 /* ── The lock ──────────────────────────────────────────────────────────────── */
 .brewin-ledger.brewin-ledger-block .brewin-ledger-locked > .brewin-ledger-grow { flex-basis: 6em; }
 .brewin-ledger-lock-acts { justify-content: center; }

@@ -1,5 +1,6 @@
 // brewin-ledger-open: reads an encrypted Ledger without Obsidian, from its folder or from a backup.
 //   brewin-ledger-open <Ledger folder or ledger-….tar.gz> <new folder for the plain notes>
+// A backup keeps its receipts beside it, in receipts/; they're found there.
 // Asks for the password, or the recovery code. Changes nothing in what it reads.
 
 import { execFileSync } from "node:child_process";
@@ -7,8 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { isDamaged, isEncrypted, openKey } from "../src/crypto";
-import { sortMonth } from "../src/table";
+import { isDamaged, isEncrypted, isSealedFile, openFile, openKey } from "../src/crypto";
+import { isReceiptFile, matchingName, extOf } from "../src/receipts";
+import { Row, readMonth, sortMonth } from "../src/table";
 
 const stop = (why: string): never => {
   console.error(why);
@@ -38,14 +40,17 @@ async function main(): Promise<void> {
 
   let dir = resolve(from);
   let temp = "";
+  let receipts = "";
   if (!statSync(dir).isDirectory()) {
     temp = mkdtempSync(join(tmpdir(), "ledger-"));
     process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
     execFileSync("tar", ["-xzf", dir, "-C", temp, "--no-same-owner"]);
+    receipts = join(dirname(dir), "..", "receipts");
     dir = temp;
   }
   const key = walk(dir).find((f) => f.endsWith(`${sep}Key.md`)) ?? stop("There's no Key.md there, so these notes aren't encrypted or can't be opened.");
   dir = dirname(key);
+  if (!temp) receipts = join(dir, "Receipts");
 
   const keyText = readFileSync(key, "utf8");
   const secret = await ask("Password, or recovery code: ");
@@ -54,6 +59,7 @@ async function main(): Promise<void> {
   let n = 0;
   let damaged = 0;
   const closed: string[] = [];
+  const rows: Row[] = [];
   const save = (rel: string, text: string) => {
     let at = resolve(out, rel);
     if (!at.startsWith(out + sep)) return void closed.push(rel);
@@ -75,12 +81,30 @@ async function main(): Promise<void> {
       if (d.path === null) closed.push(rel);
       else for (const part of d.parts) {
         damaged += part.split("\n").filter(isDamaged).length;
+        if (d.path.startsWith("Transactions/")) rows.push(...readMonth(d.path, part).rows);
         save(d.path, d.path.startsWith("Transactions/") ? sortMonth(part) : part);
       }
     }
   }
+  // Each receipt under the name its entry gives it. The notes still name it by its code.
+  let files = 0;
+  const saved = join(out, "Receipts");
+  for (const name of existsSync(receipts) ? readdirSync(receipts).filter(isReceiptFile) : []) {
+    const b = readFileSync(join(receipts, name));
+    const raw = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const data = isSealedFile(raw) ? (await openFile(codec, raw))?.data : raw;
+    if (!data) {
+      closed.push(`Receipts/${name}`);
+      continue;
+    }
+    mkdirSync(saved, { recursive: true, mode: 0o700 });
+    const row = rows.find((r) => r.receipts?.includes(name));
+    writeFileSync(join(saved, row ? matchingName(row, extOf(name), (x) => existsSync(join(saved, x))) : name), new Uint8Array(data), { mode: 0o600 });
+    files++;
+  }
   console.log(`${n} notes written to ${out}, as plain text. Delete that folder when you've finished with it.`);
+  if (files) console.log(`${files} receipts are in ${saved}.`);
   if (damaged) console.log(`${damaged} damaged lines couldn't be opened. They're marked with ⚠.`);
-  if (closed.length) console.log(`${closed.length} notes couldn't be opened: ${closed.join(", ")}`);
+  if (closed.length) console.log(`${closed.length} files couldn't be opened: ${closed.join(", ")}`);
 }
 void main();

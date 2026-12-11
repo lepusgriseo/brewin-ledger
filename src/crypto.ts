@@ -61,12 +61,15 @@ function pad(b: Uint8Array, size: number): Bytes {
   out[b.length] = 0x80;
   return out;
 }
-function unpad(b: Uint8Array): string | null {
+function unpadBytes(b: Bytes): Bytes | null {
   let i = b.length - 1;
   while (i >= 0 && b[i] === 0) i--;
-  if (i < 0 || b[i] !== 0x80) return null;
+  return i < 0 || b[i] !== 0x80 ? null : b.slice(0, i);
+}
+function unpad(b: Bytes): string | null {
+  const whole = unpadBytes(b);
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(0, i));
+    return whole && new TextDecoder("utf-8", { fatal: true }).decode(whole);
   } catch {
     return null;
   }
@@ -302,4 +305,45 @@ export async function seal(pub: string, text: string): Promise<string> {
   const key = await sealKey(once.privateKey, await crypto.subtle.importKey("raw", raw, { name: "ECDH", namedCurve: "P-256" }, false, []), from, pub);
   // The key is used for this one message, so a fixed nonce is safe.
   return toText(join(from, await lock(key, new Uint8Array(12), pad(utf8(text), SEALED_PAD), "brewin-ledger entry")));
+}
+
+// ── Receipts ────────────────────────────────────────────────────────────────
+
+const FILE_MARK = "Encrypted by Brewin Ledger (file 1)\n";
+const FILE_PAD = 16384;
+
+/**
+ * A picture or PDF, encrypted under a key of its own that is sealed like an entry added while locked: so one
+ * can be added without the password, and only the open Ledger reads it. `as` is the name it's to be kept under,
+ * which lets an encryption that was cut short be finished.
+ */
+export async function sealFile(pub: string, data: ArrayBuffer, as: string): Promise<ArrayBuffer> {
+  const raw = random(32);
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const head = utf8(`${FILE_MARK}${await seal(pub, JSON.stringify({ file: as, key: toText(raw) }))}\n`);
+  // The key is used for this one file, so a fixed nonce is safe.
+  return join(head, await lock(key, new Uint8Array(12), pad(new Uint8Array(data), FILE_PAD), "brewin-ledger file")).buffer;
+}
+export function isSealedFile(data: ArrayBuffer): boolean {
+  const mark = utf8(FILE_MARK);
+  const b = new Uint8Array(data, 0, Math.min(mark.length, data.byteLength));
+  return b.length === mark.length && mark.every((x, i) => b[i] === x);
+}
+/** Null: this key doesn't open it, or it has been damaged. */
+export async function openFile(codec: Pick<Codec, "unseal">, data: ArrayBuffer): Promise<{ as: string; data: ArrayBuffer } | null> {
+  if (!isSealedFile(data)) return null;
+  const b = new Uint8Array(data);
+  const start = utf8(FILE_MARK).length;
+  const end = b.indexOf(10, start);
+  if (end < 0) return null;
+  try {
+    const head = JSON.parse((await codec.unseal(new TextDecoder().decode(b.subarray(start, end)))) ?? "null") as { file?: unknown; key?: unknown } | null;
+    const raw = typeof head?.key === "string" ? toBytes(head.key) : null;
+    if (!raw || typeof head?.file !== "string") return null;
+    const body = await unlock(await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]), new Uint8Array(12), b.slice(end + 1), "brewin-ledger file");
+    const whole = body && unpadBytes(body);
+    return whole && { as: head.file, data: whole.buffer };
+  } catch {
+    return null;
+  }
 }

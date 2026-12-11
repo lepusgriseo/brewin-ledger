@@ -1,7 +1,7 @@
 // The Ledger: Month (what's left, where it went, every entry), Bills, Worth (accounts and goals) and
 // Ahead (the next twelve months).
 
-import { ItemView, TFile, WorkspaceLeaf, debounce } from "obsidian";
+import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
 import { Account, GROUPS, OWNER_LABEL, Side, balance, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
 import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, priceChange, upcoming, yearly } from "./bills";
@@ -16,6 +16,7 @@ import { C, button, chip, iconButton, meter, potLabel, segments, tappable } from
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
 import { FixModal, drawLocked } from "./lockModals";
+import { LooseModal } from "./receiptUi";
 import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
@@ -148,11 +149,12 @@ export class LedgerView extends ItemView {
     for (const m of d.moves) {
       const at = placeMove(m, d.accounts);
       line(`Moved ${this.cur(Math.abs(m.amount))}, ${niceDate(m.date)}: which accounts?`, "Finish", () => new EntryModal(this.app, this.plugin, null, {
-        move: true, amount: Math.abs(m.amount), what: m.what, date: m.date, waiting: m.id, account: at.from ?? undefined, to: at.to ?? undefined,
+        move: true, amount: Math.abs(m.amount), what: m.what, date: m.date, waiting: m.id, receipts: m.receipts, account: at.from ?? undefined, to: at.to ?? undefined,
         note: [m.note, at.from && at.to ? "" : `typed as ${m.move!.from || "?"} → ${m.move!.to || "?"}`].filter(Boolean).join(" · "),
       }).open());
     }
     if (d.waiting) line(`${d.waiting} ${d.waiting === 1 ? "entry" : "entries"} added while locked ${d.waiting === 1 ? "has" : "have"} no account to go to, or couldn't be opened.`, "Accounts", () => this.show("worth"));
+    if (d.loose.length) line(`${d.loose.length} receipt${d.loose.length === 1 ? " has" : "s have"} no entry.`, "Look", () => new LooseModal(this.app, this.plugin, d.loose).open());
     if (check.length > 3) box.createDiv({ cls: C("muted"), text: `and ${check.length - 3} more amounts to check` });
     if (!this.plugin.settings.postBills) {
       const late = d.bills.filter((b) => due(b, today).length).length;
@@ -314,7 +316,9 @@ export class LedgerView extends ItemView {
       }
       const e = card.createDiv({ cls: C("entry") });
       const main = e.createDiv({ cls: C("grow") });
-      main.createDiv({ cls: C("entry-what"), text: r.what || (r.to ? "Moved" : "No name") });
+      const name = main.createDiv({ cls: C("entry-what"), text: r.what || (r.to ? "Moved" : "No name") });
+      const n = r.receipts?.length ?? 0;
+      if (n) setIcon(name.createSpan({ cls: C("clip") }), "paperclip");
       const bits = [r.to ? `${r.account} → ${r.to}` : `${subOf(r.category) || mainOf(r.category) || "No category"} · ${r.account}`];
       if (r.for === "joint") bits.push("for joint, to settle");
       if (r.for === "joint settled") bits.push("for joint, settled");
@@ -322,7 +326,7 @@ export class LedgerView extends ItemView {
       main.createDiv({ cls: C("muted"), text: bits.join(" · ") });
       // A move isn't a gain or a loss, so it has no sign; money in gets a plus.
       e.createDiv({ cls: [C("num"), ...(r.to ? ["is-move"] : r.amount > 0 ? ["is-in"] : [])], text: r.to ? this.cur(r.amount) : `${r.amount > 0 ? "+" : ""}${this.cur(r.amount)}` });
-      tappable(e, `Edit ${r.what || "entry"}, ${this.cur(r.amount)}`, () => new EntryModal(this.app, this.plugin, r).open());
+      tappable(e, `Edit ${r.what || "entry"}, ${this.cur(r.amount)}${n ? `, ${n} receipt${n === 1 ? "" : "s"}` : ""}`, () => new EntryModal(this.app, this.plugin, r).open());
     }
     if (shown.length < rows.length) button(card, `Show ${rows.length - shown.length} more`, { on: () => {
       this.showAll = true;

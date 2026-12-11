@@ -4,6 +4,7 @@
 
 import { isISO, isMonth, monthName } from "./dates";
 import { plainMoney, toPence } from "./money";
+import { readReceipts, writeReceipts } from "./receipts";
 
 // ── Any table ───────────────────────────────────────────────────────────────
 
@@ -96,6 +97,8 @@ export interface Entry {
   for: For;
   note: string;
   id: string;
+  /** File names of its receipts and invoices, when it has any. */
+  receipts?: string[];
 }
 /** An entry with where it sits, which is how it is found again to change it. */
 export interface Row extends Entry {
@@ -110,7 +113,7 @@ export interface Problem {
   why: string;
 }
 
-export const COLUMNS = ["Date", "Amount", "What", "Category", "Account", "For", "Note", "ID"];
+export const COLUMNS = ["Date", "Amount", "What", "Category", "Account", "For", "Note", "ID", "Receipt"];
 const NEED = ["date", "amount", "account"];
 const ARROW = /\s*(?:→|->)\s*/;
 
@@ -124,6 +127,7 @@ export function cellsOf(e: Entry): Record<string, string> {
     for: e.for,
     note: e.note,
     id: e.id,
+    receipt: writeReceipts(e.receipts),
   };
 }
 export const entryLine = (e: Entry, columns = COLUMNS.map((c) => c.toLowerCase())): string => {
@@ -141,6 +145,7 @@ function entryOf(c: Record<string, string>): Entry | string {
   if (extra !== undefined || to === "") return "a transfer needs one account on each side of the arrow";
   const f = (c.for ?? "").toLowerCase().replace(/[,✓]/g, "").replace(/\s+/g, " ").trim();
   if (f && f !== "joint" && f !== "joint settled" && f !== "settle") return `"${c.for}" in For isn't one of joint, joint settled or settle`;
+  const receipts = readReceipts(c.receipt ?? "");
   return {
     date,
     amount: to ? Math.abs(amount) : amount,
@@ -151,6 +156,7 @@ function entryOf(c: Record<string, string>): Entry | string {
     for: f as For,
     note: c.note ?? "",
     id: c.id ?? "",
+    ...(receipts.length ? { receipts } : {}),
   };
 }
 
@@ -189,11 +195,22 @@ export function dedupe(rows: Row[]): { rows: Row[]; extra: Row[]; problems: Prob
 
 export function newMonthText(month: string, up: string): string {
   if (!isMonth(month)) throw new Error(`${month} isn't a month`);
-  return `---\n${up ? `up: "[[${up}]]"\n` : ""}type: ledger-month\nmonth: ${month}\n---\n# ${monthName(month)}\n\n${joinRow(COLUMNS)}\n| --- | ---: | --- | --- | --- | --- | --- | --- |\n`;
+  return `---\n${up ? `up: "[[${up}]]"\n` : ""}type: ledger-month\nmonth: ${month}\n---\n# ${monthName(month)}\n\n${joinRow(COLUMNS)}\n| --- | ---: | --- | --- | --- | --- | --- | --- | --- |\n`;
+}
+/** A month from before receipts has no column for them: added at the end, and only once an entry needs it. */
+function withReceipts(text: string, e: Entry | null): string {
+  const t = readTable(text, NEED);
+  if (!t || !e?.receipts?.length || t.columns.includes("receipt")) return text;
+  const lines = text.split("\n");
+  const head = t.lastLine - t.rows.length - 1;
+  lines[head] = joinRow([...splitRow(lines[head]), "Receipt"]);
+  lines[head + 1] = joinRow([...splitRow(lines[head + 1]), "---"]);
+  return lines.join("\n");
 }
 
 /** Adds an entry in date order, after any others from its day, in whatever columns the note has. */
-export function addEntry(text: string, e: Entry): string {
+export function addEntry(was: string, e: Entry): string {
+  const text = withReceipts(was, e);
   const t = readTable(text, NEED);
   if (!t) throw new Error("This month's note has no transactions table.");
   let after = t.lastLine - t.rows.length;
@@ -201,7 +218,8 @@ export function addEntry(text: string, e: Entry): string {
   return insertAfter(text, after, entryLine(e, t.columns));
 }
 /** Adds an entry as the last row, whatever its date: for encrypted notes, where the order isn't seen and Sync merges best. */
-export function appendEntry(text: string, e: Entry): string {
+export function appendEntry(was: string, e: Entry): string {
+  const text = withReceipts(was, e);
   const t = readTable(text, NEED);
   if (!t) throw new Error("This month's note has no transactions table.");
   return insertAfter(text, t.lastLine, entryLine(e, t.columns));
@@ -217,7 +235,8 @@ export function sortMonth(text: string): string {
   lines.splice(t.lastLine - t.rows.length + 1, t.rows.length, ...rows.map((r) => r.raw));
   return lines.join("\n");
 }
-export function changeEntry(text: string, at: { line: number; raw: string }, e: Entry | null): string {
+export function changeEntry(was: string, at: { line: number; raw: string }, e: Entry | null): string {
+  const text = withReceipts(was, e);
   const t = readTable(text, NEED);
   return replaceLine(text, at, e ? entryLine(e, t?.columns) : null);
 }

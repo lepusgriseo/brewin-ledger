@@ -68,7 +68,7 @@ export class LedgerSettingTab extends PluginSettingTab {
         ];
     return [
       group("Notes", [
-        note("Everything about your money is in notes in this folder: a table of entries for each month, and a note for each account, bill and goal. These settings hold none of it."),
+        note("Everything about your money is in notes in this folder: a table of entries for each month, a note for each account, bill and goal, and the receipts you add. These settings hold none of it."),
         this.text("Ledger folder", "Where those notes live.", () => s.folder, (v) => (s.folder = v.trim() || DEFAULT_SETTINGS.folder), "Ledger", true),
         this.text("Links up to", "A note that new ones link to with an up property. Empty: none.", () => s.hub, (v) => (s.hub = v.trim().replace(/^\[\[|\]\]$/g, "")), "Finances"),
         this.text("Currency symbol", "Put in front of amounts.", () => s.currency, (v) => (s.currency = v), "£"),

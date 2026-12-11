@@ -15,6 +15,8 @@ import { Sealed, place, placeMove, readSealed, sealedText, usualAccount } from "
 import { NOTES_FOLDER, SUBFOLDERS, VaultFiles } from "./vaultFile";
 import { yaml } from "./yaml";
 import { UndoStack, stepLabel, undoAction } from "./undo";
+import { ReceiptFiles } from "./receiptFiles";
+import { Attach, extOf, isCoded, isMatching } from "./receipts";
 
 export interface StoreSettings {
   folder: string;
@@ -37,6 +39,8 @@ export interface Data {
   extra: Row[];
   /** Entries added while locked that have no account to go to yet. */
   waiting: number;
+  /** Receipts in the folder that no entry names. */
+  loose: string[];
   /** Moves added while locked whose accounts weren't clear from what was typed. */
   moves: Sealed[];
 }
@@ -63,6 +67,11 @@ export class LedgerStore {
   mode: Mode = "plain";
   undo = new UndoStack();
   private files: VaultFiles;
+  private receipts: ReceiptFiles;
+  /** Receipts of entries still waiting to come in. */
+  private held: string[] = [];
+  /** Entries being saved just now, whose receipts are there before they are. */
+  private filing = 0;
   /** Files as last read, so our own writes aren't opened twice. */
   private raws = new Map<string, string>();
   /** Encrypted files this key doesn't open. */
@@ -80,6 +89,7 @@ export class LedgerStore {
 
   constructor(private app: App, private settings: () => StoreSettings) {
     this.files = new VaultFiles(app, () => this.folder);
+    this.receipts = new ReceiptFiles(app, () => this.folder);
   }
 
   // ── Reading ───────────────────────────────────────────────────────────────
@@ -140,7 +150,9 @@ export class LedgerStore {
       this.mode = "open";
     }
     this.ready = true;
-    this.notify();
+    // The figures don't depend on it, so a receipt that can't be seen to mustn't hold them up.
+    await this.settleReceipts().catch((e) => console.error("Brewin Ledger: couldn't see to a receipt", e));
+    if (turn === this.turn) this.notify();
   }
   /** Drops everything that was read, keeping the key if it's open. */
   private clear(): void {
@@ -152,6 +164,7 @@ export class LedgerStore {
     this.files.forget();
     this.waiting = 0;
     this.moves = [];
+    this.held = [];
     this.memo = null;
   }
 
@@ -256,6 +269,11 @@ export class LedgerStore {
 
   /** A note in the folder changed: by hand, through Sync, or by us. */
   async fileChanged(f: TAbstractFile): Promise<void> {
+    if (this.ready && !this.converting && this.receipts.holds(f.path)) {
+      if (!this.isOpen) return;
+      if (this.mode === "open" && f instanceof TFile && !isCoded(f.name)) await this.settleReceipts();
+      return this.notify();
+    }
     if (!this.ready || this.converting || !(f instanceof TFile) || !this.inFolder(f.path)) return;
     const turn = this.turn;
     const path = f.path;
@@ -293,6 +311,7 @@ export class LedgerStore {
   }
   fileGone(file: string): void {
     if (this.converting || !this.ready) return;
+    if (this.receipts.holds(file)) return this.isOpen ? this.notify() : undefined;
     if (file === this.files.keyPath || this.mode === "nokey") return void this.load();
     this.raws.delete(file);
     const shut = this.shut.delete(file);
@@ -321,9 +340,13 @@ export class LedgerStore {
     this.turn++;
     this.files.codec = null;
     this.clear();
-    this.undo = new UndoStack();
+    this.forgetChanges();
     this.mode = "locked";
     this.notify();
+  }
+  private forgetChanges(): void {
+    this.undo = new UndoStack();
+    this.receipts.forget();
   }
   /** Encrypts every note. The code is the only way back in without the password. */
   async turnOn(password: string, code: string): Promise<void> {
@@ -336,10 +359,12 @@ export class LedgerStore {
       // The key first: if anything stops this part way, unlocking carries on from there.
       await this.files.writeKey(text, null);
       this.files.codec = codec;
-      this.undo = new UndoStack();
+      this.forgetChanges();
     });
     await this.load();
     const left = this.files.all().filter((f) => this.files.isOurs(f.path));
+    const bare = this.receipts.uncoded().length;
+    if (bare) throw new Error(`${bare} receipt${bare === 1 ? " wasn't" : "s weren't"} encrypted. Lock and unlock the Ledger to try again.`);
     if (left.length) throw new Error(`${left.length} note${left.length === 1 ? " wasn't" : "s weren't"} encrypted. Lock and unlock the Ledger to try again.`);
     await this.alone(() => this.files.tidyFolders(SUBFOLDERS));
   }
@@ -354,12 +379,17 @@ export class LedgerStore {
     if (this.shut.size) throw new Error("Some notes can't be opened. See what needs a look first.");
     if (this.waiting || this.moves.length) throw new Error("Entries added while locked are still waiting. Finish those first.");
     await this.alone(async () => {
+      for (const f of this.receipts.files()) {
+        if (await this.receipts.decrypt(f, codec)) continue;
+        const of = this.data().rows.find((r) => r.receipts?.includes(f.name));
+        throw new Error(`The receipt ${of ? `for ${of.what}, ${of.date},` : "no entry has"} can't be opened. Remove it, then try again.`);
+      }
       for (const path of [...this.texts.keys()]) await this.files.decrypt(path);
       // The key last: until it's gone, unlocking puts things back as they were.
       await this.files.dropKey();
       await this.files.tidyFolders([NOTES_FOLDER]);
       this.files.codec = null;
-      this.undo = new UndoStack();
+      this.forgetChanges();
     });
     await this.load();
     return true;
@@ -376,12 +406,23 @@ export class LedgerStore {
   }
 
   /** Adds an entry without opening anything: it can be read only once the Ledger is unlocked. */
-  async addLocked(e: Sealed): Promise<void> {
-    await this.files.addSealed(sealedText(e));
+  async addLocked(e: Sealed, files: Attach[] = []): Promise<void> {
+    const key = files.length ? await this.files.key() : null;
+    if (files.length && !key) throw new Error("The Ledger's key note is missing, so this can't be saved safely.");
+    const receipts = key ? await this.receipts.add(e, files, key.public) : [];
+    try {
+      await this.files.addSealed(sealedText({ ...e, ...(receipts.length ? { receipts } : {}) }));
+    } catch (err) {
+      for (const n of receipts) await this.receipts.bin(n);
+      throw err;
+    }
   }
   /** Throws away a move that was added while locked and hasn't been finished. */
   async dropMove(id: string): Promise<void> {
-    for (const m of this.moves.filter((x) => x.s.id === id)) await this.files.dropSealed(m.line);
+    for (const m of this.moves.filter((x) => x.s.id === id)) {
+      await this.files.dropSealed(m.line);
+      for (const n of m.s.receipts ?? []) await this.receipts.bin(n);
+    }
     await this.takeSealed();
   }
   private taking: Promise<number> | null = null;
@@ -397,12 +438,14 @@ export class LedgerStore {
     let n = 0;
     let waiting = 0;
     const moves: { line: string; s: Sealed }[] = [];
+    const held: string[] = [];
     for (const { line, json } of all) {
       if (turn !== this.turn) return n;
       const s = readSealed(json);
       const d = this.data();
       const usual = usualAccount(d.rows, d.ix, d.accounts);
       if (!s || !usual) {
+        held.push(...(s?.receipts ?? []));
         waiting++;
         continue;
       }
@@ -410,6 +453,7 @@ export class LedgerStore {
         const e = s.move ? placeMove(s, d.accounts).entry : place(s, d.payees, usual);
         if (!e) {
           moves.push({ line, s });
+          held.push(...(s.receipts ?? []));
           continue;
         }
         await this.put(e, null);
@@ -421,6 +465,7 @@ export class LedgerStore {
     if (n || waiting !== this.waiting || moves.map((m) => m.line).join() !== this.moves.map((m) => m.line).join()) {
       this.waiting = waiting;
       this.moves = moves;
+      this.held = held;
       this.notify();
     }
     return n;
@@ -472,7 +517,7 @@ export class LedgerStore {
         note(r.why);
       }
     }
-    for (const [path, why] of this.bare) problems.push({ path, line: 0, raw: "", why: `this note isn't encrypted yet. ${why}` });
+    for (const [path, why] of this.bare) problems.push({ path, line: 0, raw: "", why: `this isn't encrypted yet. ${why}` });
     for (const path of this.shut) problems.push({ path, line: 0, raw: "", why: "this note can't be opened with your key" });
     const d = dedupe(rows);
     rows = d.rows;
@@ -484,7 +529,9 @@ export class LedgerStore {
     for (const b of bills) {
       for (const n of [b.account, b.kind === "transfer" ? b.to : null]) if (b.active && n && !findAccount(ix, n)) problems.push({ path: b.path, line: 0, raw: "", why: `there's no account called "${n}"` });
     }
-    this.memo = { accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
+    const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -510,23 +557,115 @@ export class LedgerStore {
     await this.edit(this.monthPath(month), label, (t) => (this.mode === "open" ? appendEntry : addEntry)(t, e), newMonthText(month, this.settings().hub));
   }
 
-  async add(e: Entry): Promise<void> {
-    await this.put(e, `add ${e.what || "entry"}`);
+  /** The public key new receipts are encrypted to; null while the Ledger is plain. */
+  private get pub(): string | null {
+    return this.files.codec?.public ?? null;
+  }
+  /** Saves an entry's new receipts and gives all of them names that match it, then writes the entry. */
+  private async withFiles(e: Entry, files: Attach[], write: (e: Entry) => Promise<void>): Promise<void> {
+    if (!this.isOpen) throw new Error("The Ledger is locked.");
+    const were = e.receipts ?? [];
+    // Decided once: locked part way through, this mustn't go on to save a plain file.
+    const { pub } = this;
+    this.filing++;
+    let now = were;
+    let fresh: string[] = [];
+    try {
+      if (!pub) now = await this.receipts.match(e, were);
+      fresh = await this.receipts.add(e, files, pub);
+      const { receipts: _, ...rest } = e;
+      const all = [...now, ...fresh];
+      await write(all.length ? { ...rest, receipts: all } : rest);
+    } catch (err) {
+      // An entry moving to another month may have got as far as being in both.
+      const used = this.linked();
+      for (const n of fresh) if (!used.has(n)) await this.receipts.bin(n);
+      if (!now.some((n, i) => n !== were[i] && used.has(n))) await this.receipts.unmatch(were, now);
+      throw err;
+    } finally {
+      this.filing--;
+    }
+  }
+  /** Deletes receipts, unless another entry names them too. */
+  private async dropReceipts(names: string[]): Promise<void> {
+    const used = this.linked();
+    for (const n of names) if (!used.has(n)) await this.receipts.bin(n);
+  }
+  private linked(): Set<string> {
+    const d = this.data();
+    return new Set([...d.rows, ...d.extra].flatMap((r) => r.receipts ?? []).concat(this.held));
+  }
+  readReceipt = (name: string): Promise<ArrayBuffer | null> => this.receipts.read(name, this.files.codec);
+  /** When a receipt's file was last changed; null when it isn't on this device. */
+  receiptTime = (name: string): number | null => this.receipts.find(name)?.stat.mtime ?? null;
+  async dropLoose(name: string): Promise<void> {
+    await this.dropReceipts([name]);
+    this.notify();
+  }
+  /** In a plain Ledger: receipts still under a code, or whose file was renamed but the entry wasn't told. */
+  private async settlePlain(): Promise<void> {
+    const loose = [...this.data().loose];
+    const found = (r: Row) => r.receipts!.map((n) => {
+      const i = this.receipts.find(n) ? -1 : loose.findIndex((l) => extOf(l) === extOf(n) && isMatching(r, l));
+      return i < 0 ? n : loose.splice(i, 1)[0];
+    });
+    const work = this.data().rows.filter((r) => r.receipts).map((r) => ({ r, now: found(r) })).filter(({ r, now }) => now.some((n, i) => n !== r.receipts![i] || (isCoded(n) && this.receipts.find(n))));
+    if (!work.length) return;
+    await this.alone(async () => {
+      for (const { r, now } of work) {
+        const receipts = await this.receipts.match(r, now);
+        await this.edit(r.path, null, (t) => changeEntry(t, r, { ...r, receipts }));
+      }
+      this.receipts.forget();
+    });
+    this.memo = null;
+  }
+  /** Sees to receipts left half done: plain in an encrypted Ledger, or the other way about. */
+  private async settleReceipts(): Promise<void> {
+    const codec = this.files.codec;
+    if (!this.isOpen) return;
+    if (!codec) return this.settlePlain();
+    if (!this.receipts.uncoded().length) return;
+    await this.alone(async () => {
+      for (const f of this.receipts.uncoded()) {
+        const { path } = f;
+        try {
+          await this.receipts.encrypt(f, codec, (from, to) => this.relink(from, to));
+          this.bare.delete(path);
+        } catch (e) {
+          this.bare.set(path, (e as Error).message);
+        }
+      }
+    });
+    this.memo = null;
+  }
+  /** Changes a receipt's name in whichever entry has it. */
+  private async relink(from: string, to: string): Promise<void> {
+    const d = this.data();
+    for (const r of [...d.rows, ...d.extra].filter((x) => x.receipts?.includes(from))) {
+      await this.edit(r.path, null, (t) => changeEntry(t, r, { ...r, receipts: r.receipts!.map((n) => (n === from ? to : n)) }));
+    }
+  }
+
+  async add(e: Entry, files: Attach[] = []): Promise<void> {
+    await this.withFiles(e, files, (x) => this.put(x, `add ${e.what || "entry"}`));
     this.notify();
   }
   /** Changes an entry; a new date in another month moves its line to that month's note. */
-  async change(row: Row, e: Entry): Promise<void> {
-    const label = `edit ${e.what || "entry"}`;
-    if (this.monthPath(monthOf(e.date)) === row.path || monthOf(e.date) === monthOf(row.date)) await this.edit(row.path, label, (t) => changeEntry(t, row, e));
-    else {
+  async change(row: Row, next: Entry, files: Attach[] = []): Promise<void> {
+    const label = `edit ${next.what || "entry"}`;
+    await this.withFiles(next, files, async (e) => {
+      if (this.monthPath(monthOf(e.date)) === row.path || monthOf(e.date) === monthOf(row.date)) return this.edit(row.path, label, (t) => changeEntry(t, row, e));
       // Added before it's removed: if the second write fails there are two copies to see, not none.
       await this.put(e, label);
       await this.edit(row.path, label, (t) => changeEntry(t, row, null));
-    }
+    });
+    await this.dropReceipts((row.receipts ?? []).filter((n) => !next.receipts?.includes(n)));
     this.notify();
   }
   async remove(row: Row): Promise<void> {
     await this.edit(row.path, `delete ${row.what || "entry"}`, (t) => changeEntry(t, row, null));
+    await this.dropReceipts(row.receipts ?? []);
     this.notify();
   }
   /** Takes out second copies of postings two devices both made. */
@@ -739,6 +878,8 @@ export class LedgerStore {
       this.texts.delete(e.path);
       if (act.kind === "restore") this.texts.set(path, act.text);
     }
+    this.memo = null;
+    if (turn === this.turn) await this.receipts.afterUndo(this.linked());
     this.notify();
     return { label: step.entries[0].label, done, skipped };
   }

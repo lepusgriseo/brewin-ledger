@@ -12,6 +12,7 @@ Keep track of your money in Obsidian: log what you spend in a few seconds, and s
 - **Pots.** Split an account into parts: an ISA with a holiday pot and a small emergency fund. Each has its own balance, and the account shows them added up.
 - **Move money between accounts.** From quick add, the Worth tab, an account, or a command. It's neither income nor spending, so your net worth doesn't change.
 - **Make anything repeat.** Set *Repeat* when you log an entry, and the next ones post themselves.
+- **Receipts and invoices.** Add a photo or a PDF to any entry. It's renamed to match: `2026-12-11 Corner shop 45.20.jpg`.
 - **Joint money, kept apart.** The joint account has its own view and budget. Mark something you bought for it as *For joint* and settle up later with one transfer.
 - **Balance check.** Type what the bank says. Any difference is added as an *Adjustment* you can see.
 - **A password, if you want one.** Encrypts the notes and locks the dashboard. You can still add an entry while it's locked.
@@ -28,10 +29,25 @@ All in one folder (a setting):
 | `Accounts/*.md` | One note per account: bank, group, whose it is, opening balance and date, or values typed in by hand |
 | `Bills/*.md` | One note per bill, income or regular transfer |
 | `Goals/*.md` | Target, date, the accounts that count |
+| `Receipts/*` | Pictures and PDFs, named after their entries |
 | `Budget.md` | Categories with monthly amounts, yours and the joint account's |
 | `Planned.md` | One-off costs still to come |
 
-A month's table: `| Date | Amount | What | Category | Account | For | Note | ID |`. Spending is negative. A transfer has `From → To` as its account. A row that can't be read is left as written and listed under *Needs a look*.
+A month's table: `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is negative. A transfer has `From → To` as its account. A row that can't be read is left as written and listed under *Needs a look*.
+
+</details>
+
+<details>
+<summary><strong>Receipts and invoices</strong></summary>
+
+Add them when you log an entry, or open the entry later. On a phone, *Take a photo* or *Choose a file*. On a computer, pick, paste or drop one.
+
+- The file is named after the entry's date, what it was and the amount. Change the entry and the file's name changes with it. A second one that would have the same name gets `(2)`.
+- Pictures are saved as JPEGs of up to 4 megapixels, usually under 1 MB, without the place and time a camera adds. The original isn't changed. PDFs are kept as they are, up to 25 MB.
+- Deleting an entry, or taking a receipt off it, deletes the file. Undo brings it back.
+- A picture or PDF put in `Receipts` by hand is listed as having no entry, so you can make one from it.
+- **When the Ledger is encrypted**, so are its receipts, and their files are kept under codes: a name would give the entry away. You still see the matching name in the Ledger, and *Save a copy* uses it. The copy isn't encrypted. Turning encryption off names every file to match. You can add one while the Ledger is locked.
+- **Sync:** turn on *Images* and *PDFs* under Settings → Sync on each device. Sync's Standard plan leaves out files over 5 MB.
 
 </details>
 
@@ -44,12 +60,12 @@ A month's table: `| Date | Amount | What | Category | Account | For | Note | ID 
 - Locked, the tab and the note block show only *Unlock* and *Add*. An entry added while locked is encrypted at once and can't be read back. When you unlock, it takes its category and account from the last entry by that name, or is listed to sort. For money you moved, type part of each account's name; if it doesn't fit just one account, you're asked when you unlock.
 - It locks after 5 minutes unused (a setting), when Obsidian closes, and from the lock button. While unlocked, figures are covered when Obsidian isn't in front.
 - Encrypted notes can't be searched, edited by hand, or used in Bases and Dataview. Bills post when you unlock. Turning encryption off writes the plain notes back.
-- It doesn't hide that a ledger exists, roughly how many entries it has, or when it changed. It can't protect a device that's unlocked, or one with malware on it.
+- It doesn't hide that a ledger exists, roughly how many entries and receipts it has, whether a receipt is a picture or a PDF and about how big, or when it changed. It can't protect a device that's unlocked, or one with malware on it.
 - Plain copies from before you turned it on can remain in File recovery, Sync's version history, git and backups.
 
-**How.** A random key encrypts each line with AES-256-GCM, and file names become codes. `Key.md` holds that key, locked by your password and by the recovery code (PBKDF2-SHA256, 600,000 rounds). It's safe to sync and back up, and must never be deleted. Notes are encrypted by line, rather than as one block, so Sync can still merge entries added on two devices. Entries added while locked use a public key (ECDH P-256). Only the browser's built-in Web Crypto is used.
+**How.** A random key encrypts each line with AES-256-GCM, and file names become codes. `Key.md` holds that key, locked by your password and by the recovery code (PBKDF2-SHA256, 600,000 rounds). It's safe to sync and back up, and must never be deleted. Notes are encrypted by line, rather than as one block, so Sync can still merge entries added on two devices. Entries added while locked use a public key (ECDH P-256), and so does each receipt, which has a key of its own. Only the browser's built-in Web Crypto is used.
 
-**Without Obsidian.** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
+**Without Obsidian.** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`. Receipts are written out under their matching names.
 
 </details>
 

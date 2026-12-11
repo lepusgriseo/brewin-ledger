@@ -9,6 +9,7 @@ import { Problem } from "./table";
 import { newId } from "./store";
 import { money, plainMoney, toPence } from "./money";
 import { addDays, isISO, todayISO } from "./dates";
+import { ReceiptBox } from "./receiptUi";
 import { C, LedgerModal, button, checkField, chip, field, iconButton, readMoney, segments, textField } from "./ui";
 
 /** What a locked Ledger shows, in its tab and in notes: nothing but the way in. */
@@ -251,9 +252,16 @@ export class TurnOffModal extends LedgerModal {
 /** Quick add without the password. It offers nothing from the Ledger, and can't show what it has saved. */
 export class LockedAddModal extends LedgerModal {
   private mode: "out" | "in" | "move" = "out";
+  private files: ReceiptBox;
+  private said: () => { date: string; what: string; amount: number } = () => ({ date: todayISO(), what: "", amount: 0 });
   constructor(app: App, private plugin: BrewinLedgerPlugin, private pre: Prefill = {}) {
     super(app, "Add to the ledger", "entry-window");
     if (pre.move) this.mode = "move";
+    this.files = new ReceiptBox(plugin, this.contentEl, () => this.said());
+  }
+  onClose(): void {
+    super.onClose();
+    this.files.close();
   }
   onOpen(): void {
     this.draw();
@@ -283,6 +291,8 @@ export class LockedAddModal extends LedgerModal {
       for (const c of Array.from(when.children)) c.toggleClass("is-on", c.textContent === t);
     });
     const joint = this.mode !== "out" ? null : checkField(el, "For joint", false, "Bought with your money; the joint account pays you back.");
+    this.said = () => ({ date: isISO(date.value) ? date.value : today, what: what.value.trim(), amount: toPence(amount.value) ?? 0 });
+    this.files.draw(el);
     const note = textField(el, "Note (optional)", keep?.note ?? "");
     el.createDiv({ cls: C("muted"), text: move ? "The Ledger is locked, so it can't list your accounts. If what you type doesn't fit just one, it asks when you unlock." : "The Ledger is locked. This is encrypted now, and gets its account and category when you unlock." });
     const save = async (): Promise<boolean> => {
@@ -292,7 +302,8 @@ export class LockedAddModal extends LedgerModal {
       if (!move && !what.value.trim()) return void new Notice("Say what it was."), what.focus(), false;
       if (!isISO(date.value)) return void new Notice("Pick a date."), false;
       const e = { date: date.value, amount: this.mode === "out" ? -a : a, what: what.value.trim(), joint: !!joint?.checked, note: note.value.trim(), id: newId(), ...(move ? { move: { from: from!.value.trim(), to: to!.value.trim() } } : {}) };
-      await store.addLocked(e);
+      await this.files.ready();
+      await store.addLocked(e, this.files.fresh);
       this.pre = {};
       new Notice(`${e.what || "Moved"}: ${money(a, settings.currency)}. Saved for when you unlock.`);
       // Unlocked meanwhile, perhaps in another window: it can go straight in.
@@ -302,12 +313,15 @@ export class LockedAddModal extends LedgerModal {
     const foot = this.foot({ text: "Save", act: save });
     foot.prepend(button(foot, "Save and add another", {
       on: () => void this.run(async () => {
-        if (await save()) this.draw(date.value);
+        if (await save()) {
+          this.files.clear();
+          this.draw(date.value);
+        }
         return false;
       }),
     }));
     foot.prepend(button(foot, "Unlock instead", { on: () => {
-      const pre: Prefill = { move, what: what.value.trim() || undefined, amount: toPence(amount.value) ?? undefined };
+      const pre: Prefill = { move, what: what.value.trim() || undefined, amount: toPence(amount.value) ?? undefined, files: this.files.fresh };
       this.close();
       new UnlockModal(this.app, this.plugin, () => this.plugin.quickAdd(pre)).open();
     } }));

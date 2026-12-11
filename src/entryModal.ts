@@ -6,13 +6,15 @@ import type BrewinLedgerPlugin from "./main";
 import { ADJUSTMENT, TRANSFER, findAccount } from "./ledger";
 import { Entry, Planned, Row, same } from "./table";
 import { Payee, exact, suggest } from "./payees";
-import { money, plainMoney } from "./money";
+import { money, plainMoney, toPence } from "./money";
 import { CHECK_NOTE, RHYTHMS, everyLabel, history, parseEvery, postingId, repeatOf } from "./bills";
 import { billFm } from "./records";
 import { addDays, isISO, niceDate, todayISO } from "./dates";
 import { asNumber } from "./money";
 import { newId, safeName } from "./store";
 import { isToSort, usualAccount, withoutSort } from "./sealed";
+import type { Attach } from "./receipts";
+import { ReceiptBox } from "./receiptUi";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, chip, readMoney, segments, selectField, textField } from "./ui";
 
 type Mode = "out" | "in" | "move";
@@ -28,17 +30,29 @@ export interface Prefill {
   note?: string;
   /** A move added while locked, being finished: kept under the ID it was given then. */
   waiting?: string;
+  /** Receipts already saved, for an entry that's to have them. */
+  receipts?: string[];
+  /** Receipts picked in another window, not saved yet. */
+  files?: Attach[];
   /** A planned cost this pays for: ticked off when it's saved. */
   planned?: Planned;
 }
 
 export class EntryModal extends LedgerModal {
   private mode: Mode = "out";
+  private files: ReceiptBox;
+  /** What the window says now, for naming its receipts. */
+  private said: () => Pick<Entry, "date" | "what" | "amount"> = () => ({ date: todayISO(), what: "", amount: 0 });
 
   constructor(app: App, private plugin: BrewinLedgerPlugin, private row: Row | null, private pre: Prefill = {}) {
     super(app, row ? "Edit entry" : "Add to the ledger", "entry-window");
     if (pre.move) this.mode = "move";
     if (row) this.mode = row.to ? "move" : row.amount > 0 ? "in" : "out";
+    this.files = new ReceiptBox(plugin, this.contentEl, () => this.said(), row?.receipts ?? pre.receipts, pre.files);
+  }
+  onClose(): void {
+    super.onClose();
+    this.files.close();
   }
 
   onOpen(): void {
@@ -112,6 +126,8 @@ export class EntryModal extends LedgerModal {
     syncJoint();
     syncSettle();
 
+    this.said = () => ({ date: isISO(date.value) ? date.value : today, what: what.value.trim() || (to?.value ? `To ${to.value}` : ""), amount: toPence(amount.value) ?? 0 });
+    this.files.draw(el);
     const note = textField(el, "Note (optional)", r?.note === CHECK_NOTE ? "" : withoutSort(r?.note ?? this.pre.note ?? ""));
     // Anything logged by hand can be made to post itself from then on.
     const repeat = r || this.pre.waiting || this.pre.planned ? null : selectField(el, "Repeat", [["", "Doesn't repeat"], ...RHYTHMS.map((e): [string, string] => [e, everyLabel(parseEvery(e)!)])], "");
@@ -165,6 +181,7 @@ export class EntryModal extends LedgerModal {
     const save = async (): Promise<boolean> => {
       const a = readMoney(amount);
       if (a === null) return false;
+      await this.files.ready();
       if (a <= 0 && !r) return void new Notice("Type an amount above zero. Spent or Received says which way it went."), amount.focus(), false;
       if (!isISO(date.value)) return void new Notice("Pick a date."), false;
       if (!account.value) return void new Notice("Pick an account."), false;
@@ -181,14 +198,16 @@ export class EntryModal extends LedgerModal {
         for: move ? (r?.for === "settle" ? "settle" : "") : joint?.checked && mine ? (r?.for === "joint settled" ? "joint settled" : "joint") : "",
         note: note.value.trim(),
         id: r?.id || this.pre.waiting || newId(),
+        receipts: this.files.kept,
       };
       if (r) {
-        await store.change(r, e);
+        await store.change(r, e, this.files.fresh);
         if (carry?.checked && bill) await store.updateNote(bill.path, { amount: asNumber(Math.abs(e.amount)) }, `edit ${e.what}`);
         return true;
       }
       const every = repeat ? parseEvery(repeat.value) : null;
       if (every) {
+        if (e.date > today && this.files.any) return void new Notice("It only posts on its day, so there's no entry yet to keep the receipt with. Add the receipt then."), false;
         const b = repeatOf(e, every, today, d.bills.map((x) => x.key));
         if (d.bills.some((x) => same(x.name, safeName(b.name)))) return void new Notice(`${b.name} already repeats. Change it on the Bills tab, or call this something else.`), false;
         await store.createNote("bills", b.name, billFm(b));
@@ -200,7 +219,7 @@ export class EntryModal extends LedgerModal {
         }
         e.id = postingId(b, e.date);
       }
-      await store.add(e);
+      await store.add(e, this.files.fresh);
       if (this.pre.waiting) await store.takeSealed();
       if (this.pre.planned) await store.changePlanned(this.pre.planned, { ...this.pre.planned, done: true });
       this.pre = {};
@@ -219,7 +238,10 @@ export class EntryModal extends LedgerModal {
     if (!r && !waiting) {
       const more = button(foot, "Save and add another", {
         on: () => void this.run(async () => {
-          if (await save()) this.draw({ amount: "", what: "", date: date.value });
+          if (await save()) {
+            this.files.clear();
+            this.draw({ amount: "", what: "", date: date.value });
+          }
           return false;
         }),
       });
