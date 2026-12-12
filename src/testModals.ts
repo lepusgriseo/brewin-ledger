@@ -1,14 +1,13 @@
-// Two tests that change nothing: does the recovery code open the Ledger, and does the latest backup open
-// with the key that's open now. The backup is read on this computer only, in memory.
+// Two tests that change nothing: does the recovery code open the Ledger, and does a backup open with the
+// key that's open now. The backup is a file you pick, read in memory: nothing outside the vault is opened
+// any other way.
 
-import { App, Platform } from "obsidian";
+import { App } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
 import { BackupReport, gunzip, newestOf, untar } from "./backupCheck";
 import { niceDate } from "./dates";
 import { C, LedgerModal, button, textField } from "./ui";
 
-const LOCAL = "brewin-ledger-backups";
-export const DEFAULT_BACKUPS = "~/.local/share/brewin-ledger-backups";
 
 export class TestCodeModal extends LedgerModal {
   constructor(app: App, private plugin: BrewinLedgerPlugin) {
@@ -45,59 +44,44 @@ export class TestCodeModal extends LedgerModal {
   }
 }
 
-/** The newest backup in the folder, or its daily/ and monthly/ folders. Read with Node on the desktop; nothing is written. */
-function newestBackup(folder: string): { path: string; date: string } | null {
-  if (!Platform.isDesktopApp) throw new Error("Backups can only be read on a computer.");
-  const fs = require("fs") as typeof import("fs");
-  const path = require("path") as typeof import("path");
-  const os = require("os") as typeof import("os");
-  const root = folder.replace(/^~(?=\/|$)/, os.homedir());
-  const all = [root, path.join(root, "daily"), path.join(root, "monthly")].filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).map((n) => path.join(d, n)));
-  return newestOf(all);
-}
-function readBackup(file: string): Uint8Array<ArrayBuffer> {
-  if (!Platform.isDesktopApp) throw new Error("Backups can only be read on a computer.");
-  const fs = require("fs") as typeof import("fs");
-  const b = fs.readFileSync(file);
-  return new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-}
-
 export class TestBackupModal extends LedgerModal {
   constructor(app: App, private plugin: BrewinLedgerPlugin) {
-    super(app, "Test the latest backup");
+    super(app, "Test a backup");
   }
   onOpen(): void {
     const el = this.contentEl;
-    if (!Platform.isDesktopApp) {
-      el.createDiv({ text: "Backups are on the computer that makes them. Test them there." });
-      return;
-    }
-    el.createDiv({ cls: C("muted"), text: "Opens the newest backup in memory with the key that's open now, and counts what's in it. Nothing is written or changed." });
-    const folder = textField(el, "Backups folder, on this computer", String(this.app.loadLocalStorage(LOCAL) ?? DEFAULT_BACKUPS));
+    el.createDiv({ cls: C("muted"), text: "Pick a backup (ledger-YYYY-MM-DD.tar.gz). It's opened in memory with the key that's open now, and what's in it is counted. Nothing is written or changed." });
     const out = el.createDiv({ cls: C("callout") });
     out.setAttr("role", "status");
     out.addClass("is-hidden");
+    // The system's own file picker: the plugin sees only the file you choose.
+    const pick = el.createEl("input", { cls: "is-hidden", attr: { type: "file", accept: ".gz,.tgz,application/gzip" } });
     const foot = el.createDiv({ cls: C("foot") });
     foot.createDiv({ cls: C("grow") });
     button(foot, "Close", { on: () => this.close() });
-    const go = button(foot, "Test", { cta: true, on: () => void (async () => {
+    const go = button(foot, "Choose a backup", { cta: true, on: () => pick.click() });
+    pick.addEventListener("change", () => void (async () => {
+      const file = pick.files?.[0];
+      pick.value = "";
+      if (!file) return;
       go.disabled = true;
-      out.removeClass("is-hidden");
+      out.removeClass("is-hidden", "is-over");
       out.setText("Reading…");
       try {
-        const where = folder.value.trim() || DEFAULT_BACKUPS;
-        this.app.saveLocalStorage(LOCAL, where === DEFAULT_BACKUPS ? null : where);
-        const b = newestBackup(where);
-        if (!b) throw new Error("There's no backup there (ledger-YYYY-MM-DD.tar.gz).");
-        const files = untar(await gunzip(readBackup(b.path)));
-        this.show(out, b.date, await this.plugin.store.testBackup(files));
+        // The day it was made: from its name, or else when the file was last changed.
+        const date = newestOf([file.name])?.date ?? new Date(file.lastModified).toISOString().slice(0, 10);
+        // The browser's own words for a file that isn't gzip ("Failed to fetch") help no one.
+        const files = await gunzip(new Uint8Array(await file.arrayBuffer())).then(untar, () => {
+          throw new Error(`${file.name} isn't a .tar.gz file, so it isn't a Ledger backup.`);
+        });
+        this.show(out, date, await this.plugin.store.testBackup(files));
       } catch (e) {
-        out.setText(`✗ ${(e as Error).message}`);
+        out.setText(`✗ ${e instanceof Error ? e.message : String(e)}`);
         out.addClass("is-over");
       } finally {
         go.disabled = false;
       }
-    })() });
+    })());
   }
   private show(out: HTMLElement, date: string, r: BackupReport): void {
     const lines: string[] = [];

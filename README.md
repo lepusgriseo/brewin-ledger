@@ -526,8 +526,8 @@ it on one device, let it sync, then unlock on the others. All of them need versi
 - It uses only the browser's built-in Web Crypto.
 
 **Testing:** *Settings → Password → Test the recovery code* checks the code you saved opens it. *Settings →
-Backups → Test the latest backup*, on a computer, opens the newest backup in memory with your key and counts
-what's in it. Neither changes anything.
+Backups → Test a backup* opens a backup file you pick in memory with your key and counts what's in it.
+Neither changes anything.
 
 **Without Obsidian:** `npm run tool` builds `brewin-ledger-open.cjs`, which reads the folder or a `.tar.gz` backup
 of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
@@ -540,7 +540,7 @@ of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 
 In pages. **General:** the folder, a note that new ones link up to, the currency, whether bills post themselves,
 the budget, the phone shortcut, a habit to tick, the password (with how soon it locks, and a test of the recovery
-code), and on a computer a test of the latest backup.
+code), and a test of a backup.
 
 **Features**, each with a switch, so anything you don't use can go: goals, needs/wants/kept (with its shares),
 spending pace, running short, looks like a bill, ISA allowance (with its limits), deposit protection (with its
@@ -595,8 +595,8 @@ writes nothing into the note.
 
 Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Check against the bank's
 file · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account ·
-Plan a cost · Reports · Add a payslip · Add a metal purchase · Change a metal purchase · Record a metal sale · Export entries and receipts · Check an account against a statement · Test the
-latest backup · Lock the Ledger · Undo the last change
+Plan a cost · Reports · Add a payslip · Add a metal purchase · Change a metal purchase · Record a metal sale · Export entries and receipts · Check an account against a statement · Test a
+backup · Lock the Ledger · Undo the last change
 
 ### Network use
 
@@ -609,9 +609,15 @@ cost. Nothing else in the Ledger uses the network.
 
 ### Vault access
 
-It reads and writes only its own folder. On a computer, *Test the latest backup* reads the backup folder you
-name, and writes nothing. Its settings hold no amounts, account names or payees. Unless you turn
-on encryption, your figures are plain text, so keep the folder out of any git repository you back up to.
+It reads and writes only its own folder, through Obsidian. It never opens other files on your device itself:
+*Test a backup* and adding a receipt read only the file you pick in your system's file picker, and write
+nothing outside the folder. Its settings hold no amounts, account names or payees. Unless you turn on
+encryption, your figures are plain text, so keep the folder out of any git repository you back up to.
+
+### Clipboard
+
+*Copy* next to the recovery code writes the code to the clipboard, only when you tap it. Pasting a picture
+into a receipt window reads what you paste, only then. Nothing else reads or writes the clipboard.
 
 ### Building
 

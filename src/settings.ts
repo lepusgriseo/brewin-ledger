@@ -1,4 +1,4 @@
-import { App, Platform, PluginSettingTab, SettingDefinition, SettingDefinitionItem, SettingDefinitionPage } from "obsidian";
+import { App, PluginSettingTab, SettingDefinition, SettingDefinitionItem, SettingDefinitionPage } from "obsidian";
 import { readRule } from "./needs";
 import { plainMoney, toPence } from "./money";
 import { Defs, Heading, group, grouped, note, settingRow } from "./settingDefs";
@@ -98,11 +98,11 @@ export class LedgerSettingTab extends PluginSettingTab {
         ),
       ]),
       page("🔒 Password", mode === "plain" ? "Encryption is off." : "Encrypted: when it locks, the password, the recovery code.", lock, () => (mode === "plain" ? "Off" : "On")),
-      ...(Platform.isDesktopApp ? [page("💾 Backups", "The copies kept on this computer.", [
-        settingRow("Test the latest backup", "Opens the newest backup from this computer in memory and counts what's in it. Writes nothing.", (row) =>
+      page("💾 Backups", "Check that a backup opens.", [
+        settingRow("Test a backup", "Opens a backup you pick in memory and counts what's in it. Writes nothing.", (row) =>
           row.addButton((b) => b.setButtonText("Test").onClick(() => this.plugin.unlocked(() => new TestBackupModal(this.app, this.plugin).open()))),
         ),
-      ])] : []),
+      ]),
     ];
     const features = [
       feature("goalsOn", "🎯 Goals", "What you're saving for, and when you'll get there.", "The Goals card on Worth, and goals in What if you saved more."),
