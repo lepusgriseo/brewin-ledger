@@ -33,7 +33,8 @@ It only records. It never moves real money.
 - [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
 - [**Credit at a service**](#credit-at-a-service): money paid in ahead to a VPN or email provider, with a warning before it runs out.
-- [**Precious metals**](#precious-metals): gold and silver you hold, by metal and product, valued at live spot prices, in a Metals tab. Still being built.
+- [**Precious metals**](#precious-metals): gold and silver you hold, by metal and product, at live spot prices,
+  with sales and the gain or loss on each, in a Metals tab.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
 - [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
@@ -49,8 +50,10 @@ It only records. It never moves real money.
 
 ## Installing
 
-Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/brewin-ledger/`, then enable
-**Brewin Ledger** under *Settings → Community plugins*.
+Install it from this repository with [BRAT](https://github.com/TfTHacker/obsidian42-brat). Or copy
+`main.js`, `manifest.json` and `styles.css` from the latest release into
+`<vault>/.obsidian/plugins/brewin-ledger/`, then enable **Brewin Ledger** under *Settings → Community
+plugins*.
 
 ## Getting started
 

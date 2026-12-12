@@ -241,9 +241,9 @@ export class AccountModal extends LedgerModal {
       creditHint.toggleClass("is-hidden", !credit);
       const pot = !!part?.value;
       for (const i of [bank, group, owner, typed]) i.parentElement!.toggleClass("is-hidden", pot);
-      partHint.toggleClass("is-hidden", !pot || part!.value === a?.potOf);
-      if (pot) partHint.textContent = `${part!.value}'s total will have this money added. If the figure you gave for ${part!.value} already had it in, open ${part!.value} afterwards and type its whole balance: the difference comes off.`;
-      rate.placeholder = pot ? String(findAccount(store.data().ix, part!.value)?.rate || "") : "";
+      partHint.toggleClass("is-hidden", !pot || part.value === a?.potOf);
+      if (pot) partHint.textContent = `${part.value}'s total will have this money added. If the figure you gave for ${part.value} already had it in, open ${part.value} afterwards and type its whole balance: the difference comes off.`;
+      rate.placeholder = pot ? String(findAccount(store.data().ix, part.value)?.rate || "") : "";
       // A typed account that's going already is updated in the box above.
       for (const i of [opening, openingDate]) i.parentElement!.toggleClass("is-hidden", typed.value === "typed" && ready && !!a?.typed);
       for (const i of [sDay, pDay, payFrom]) i.parentElement!.toggleClass("is-hidden", !isCard(group.value) || pot);

@@ -37,7 +37,9 @@ export class LockWatch {
       // Before anything else: time may have run out while the screen was off.
       this.check();
       this.cover();
-      if ((e.target as Node | null)?.instanceOf?.(Element) && (e.target as Element).closest(OURS)) this.touch();
+      // By shape rather than instanceof: the target may come from another window.
+      const t = e.target as Partial<Element> | null;
+      if (typeof t?.closest === "function" && t.closest(OURS)) this.touch();
     };
     for (const type of ["pointerdown", "keydown", "wheel", "touchmove"] as const) plugin.registerDomEvent(doc, type, used, { capture: true, passive: true });
     const look = () => {

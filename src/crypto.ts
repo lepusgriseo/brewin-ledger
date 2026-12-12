@@ -27,7 +27,7 @@ export const isDamaged = (line: string): boolean => line.startsWith(DAMAGED);
 
 // ── Bytes ───────────────────────────────────────────────────────────────────
 
-const utf8 = (s: string): Bytes => new TextEncoder().encode(s) as Bytes;
+const utf8 = (s: string): Bytes => new TextEncoder().encode(s);
 const random = (n: number): Bytes => crypto.getRandomValues(new Uint8Array(n));
 function join(...parts: Uint8Array[]): Bytes {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

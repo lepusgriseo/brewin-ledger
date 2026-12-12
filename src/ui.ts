@@ -151,8 +151,9 @@ export class LedgerModal extends Modal {
     this.titleEl.setText(title);
     // Once per window: one that redraws itself has a new Save button each time, and only that one counts.
     this.contentEl.addEventListener("keydown", (e) => {
-      const t = e.target as Node | null;
-      if (!this.go || e.key !== "Enter" || e.isComposing || !t?.instanceOf(HTMLInputElement) || t.type === "checkbox") return;
+      // By tag rather than instanceof: the window may be a pop-out, with its own HTMLInputElement.
+      const t = e.target as HTMLInputElement | null;
+      if (!this.go || e.key !== "Enter" || e.isComposing || t?.tagName !== "INPUT" || t.type === "checkbox") return;
       e.preventDefault();
       this.go.click();
     });
