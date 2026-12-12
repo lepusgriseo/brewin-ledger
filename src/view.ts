@@ -43,6 +43,8 @@ import { isToSort, placeMove } from "./sealed";
 import { holdingGroups, metalTotals, SORTS, SortKey } from "./metalHoldings";
 import { SPOT_CURRENCY, SpotQuote, ageWords, isCurrent } from "./prices";
 import { MetalLotModal } from "./metalModal";
+import { SaleModal } from "./metalSaleModal";
+import { salesOf, taxYearGains } from "./metalSales";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
@@ -688,6 +690,7 @@ export class LedgerView extends ItemView {
     }
     const chips = band.createDiv({ cls: C("chips") });
     button(chips, "Add a purchase", { icon: "plus", label: "Add a metal purchase", on: () => new MetalLotModal(this.app, this.plugin, null).open() });
+    if (held.length) button(chips, "Record a sale", { icon: "hand-coins", label: "Record a sale of metal", on: () => new SaleModal(this.app, this.plugin).open() });
     if (prices.on && held.length) {
       const r = button(chips, prices.fetching ? "Fetching…" : "Refresh prices", { icon: "refresh-cw", label: "Fetch prices now", on: () => void prices.refresh(held, true) });
       r.disabled = prices.fetching;
@@ -705,6 +708,7 @@ export class LedgerView extends ItemView {
     });
     if (!groups.length) {
       card.createDiv({ cls: C("muted"), text: d.lots.length ? "Nothing held: everything bought has been sold." : "No metal yet. Add a purchase from its invoice." });
+      this.drawSales(body, d);
       return;
     }
     const table = card.createDiv({ cls: C("metal-table") });
@@ -769,7 +773,30 @@ export class LedgerView extends ItemView {
           r.createDiv({ cls: C("num"), text: this.cur(h.cost) });
           tappable(r, `${x.product} bought ${niceDate(x.date, today)}, ${this.cur(h.cost)}. Change it`, () => new MetalLotModal(this.app, this.plugin, x).open());
         }
+        button(lots.createDiv({ cls: C("chips") }), "Sell some", { icon: "hand-coins", label: `Record a sale of ${l.product}`, on: () => new SaleModal(this.app, this.plugin, null, l.product).open() });
       }
+    }
+    this.drawSales(body, d);
+  }
+
+  /** Every sale, newest first, with the gain or loss on it: tap one to change or delete it. */
+  private drawSales(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const sales = salesOf(d.lots, d.disposals);
+    if (!sales.length) return;
+    const signed = (p: number) => `${p < 0 ? "−" : "+"}${this.cur(Math.abs(p))}`;
+    const card = body.createDiv({ cls: C("card") });
+    card.createDiv({ cls: C("card-title"), text: "Sales" });
+    const y = taxYearGains(sales, today);
+    if (y.sales) card.createDiv({ cls: C("muted"), text: `Tax year ${y.label}: ${signed(y.chargeable)} on items CGT applies to, ${signed(y.exempt)} on exempt ones, from ${y.sales} sale${y.sales === 1 ? "" : "s"}. A record, not the tax owed.` });
+    for (const x of sales) {
+      const r = card.createDiv({ cls: C("entry") });
+      const m = r.createDiv({ cls: C("grow") });
+      m.createDiv({ cls: C("entry-what"), text: `${niceDate(x.date, today)} · ${x.product} × ${x.quantity}` });
+      const exempt = x.parts.every((p) => p.exempt) ? "CGT exempt" : x.parts.some((p) => p.exempt) ? "partly CGT exempt" : "CGT applies";
+      m.createDiv({ cls: C("muted"), text: [`received ${this.cur(x.received)}`, x.fees ? `fees ${this.cur(x.fees)}` : "", x.buyer, exempt, x.parts.length > 1 ? `from ${x.parts.length} purchases` : ""].filter(Boolean).join(" · ") });
+      r.createDiv({ cls: [C("num"), x.gain < 0 ? "is-over" : C("good")], text: signed(x.gain) });
+      tappable(r, `Sale of ${x.quantity} ${x.product} on ${niceDate(x.date, today)}, ${x.gain < 0 ? "loss" : "gain"} ${signed(x.gain)}. Change it`, () => new SaleModal(this.app, this.plugin, x).open());
     }
   }
 

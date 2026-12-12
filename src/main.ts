@@ -6,6 +6,7 @@ import { ReportsModal } from "./reportsModal";
 import { PayslipModal } from "./payslipModal";
 import { LotPicker, MetalLotModal } from "./metalModal";
 import { SpotPrices } from "./spot";
+import { SaleModal } from "./metalSaleModal";
 import { ExportModal } from "./exportModal";
 import { ReconcileModal } from "./reconcileModal";
 import { TestBackupModal } from "./testModals";
@@ -100,6 +101,7 @@ export default class BrewinLedgerPlugin extends Plugin {
       return true;
     } });
     this.addCommand({ id: "metal-purchase", name: "Add a metal purchase", callback: () => this.unlocked(() => new MetalLotModal(this.app, this, null).open()) });
+    this.addCommand({ id: "metal-sale", name: "Record a metal sale", callback: () => this.unlocked(() => new SaleModal(this.app, this).open()) });
     this.addCommand({ id: "metal-purchase-change", name: "Change a metal purchase", callback: () => this.unlocked(() => new LotPicker(this.app, this).open()) });
     this.addCommand({ id: "reports", name: "Reports", callback: () => this.unlocked(() => new ReportsModal(this.app, this).open()) });
     this.addCommand({ id: "bank-file", name: "Check against the bank's file", callback: () => this.unlocked(() => new CsvModal(this.app, this).open()) });

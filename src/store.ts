@@ -1062,35 +1062,58 @@ export class LedgerStore {
     this.notify();
   }
   /**
-   * Records a sale: one note for each lot it draws from, sharing one sale id and saved as one step to
-   * undo. Every part is checked before anything is written, so a sale is saved whole or not at all.
+   * Records a sale: one note for each lot it draws from, sharing one sale id, and (with `paidInto`) the
+   * move the money came in by, from the Metals account. Saved as one step to undo. Every part is checked
+   * before anything is written, so a sale is saved whole or not at all. With `replacing`, it takes the
+   * place of that sale: checked as if that one weren't there, and that one's notes and move go.
    */
-  async addSale(sale: { date: string; buyer: string; notes: string }, parts: { lotId: string; quantity: number; proceedsTotal: number; fees: number }[], today = todayISO()): Promise<Disposal[]> {
-    if (!parts.length) throw new Error("A sale needs at least one lot to draw from.");
+  async addSale(sale: { date: string; buyer: string; notes: string }, parts: { lotId: string; quantity: number; proceedsTotal: number; fees: number }[], opts: { paidInto?: string | null; replacing?: string } = {}, today = todayISO()): Promise<Disposal[]> {
+    if (!parts.length) throw new MetalProblems({ parts: "Sell at least one item from a purchase." });
     const d = this.data();
+    const old = opts.replacing ? d.disposals.filter((x) => x.sale === opts.replacing) : [];
+    if (opts.replacing && !old.length) throw new Error("That sale isn't there any more.");
+    const others = d.disposals.filter((x) => !old.includes(x));
+    if (opts.paidInto && !findAccount(d.ix, opts.paidInto)) throw new MetalProblems({ paidInto: `There's no account called ${opts.paidInto}.` });
     const saleId = newId();
+    const payment = opts.paidInto ? newId() : null;
     const made: Omit<Disposal, "path">[] = [];
     for (const [i, part] of parts.entries()) {
-      const next: Omit<Disposal, "path"> = { id: `${saleId}-${i + 1}`, sale: saleId, date: sale.date, buyer: sale.buyer, notes: sale.notes, ...part };
+      const next: Omit<Disposal, "path"> = { id: `${saleId}-${i + 1}`, sale: saleId, date: sale.date, buyer: sale.buyer, notes: sale.notes, payment, ...part };
       const lot = d.lots.find((l) => l.id === part.lotId);
       // Parts already in this sale count against the lot too.
-      const p = checkDisposal(next, lot, [...d.disposals, ...made.map((m) => ({ ...m, path: "" }))], today);
+      const p = checkDisposal(next, lot, [...others, ...made.map((m) => ({ ...m, path: "" }))], today);
       if (Object.keys(p).length) throw new MetalProblems(Object.fromEntries(Object.entries(p).map(([k, v]) => [`${i}.${k}`, `${lot?.product ?? "Lot"}: ${v}`])));
       made.push(next);
     }
+    const label = `${opts.replacing ? "change" : "record"} a sale`;
+    if (old.length) await this.dropSale(old, label);
     const out: Disposal[] = [];
     for (const m of made) {
       const lot = d.lots.find((l) => l.id === m.lotId)!;
       const lotNote = lot.path.split("/").pop()!.replace(/\.md$/, "");
       out.push({ ...m, path: await this.createNote("sales", await this.freeName("sales", disposalName(m, lot)), disposalFm(m, lotNote)) });
     }
+    if (opts.paidInto && payment) {
+      const account = await this.metalsAccount();
+      const first = d.lots.find((l) => l.id === parts[0].lotId)!;
+      await this.put({ date: sale.date, amount: made.reduce((s, m) => s + m.proceedsTotal, 0), what: `Sold ${first.product}`, category: TRANSFER, account, to: opts.paidInto, for: "", note: "", id: payment }, label);
+    }
+    this.notify();
     return out;
   }
-  /** Deletes every part of a sale, as one step to undo. */
+  /** A sale's notes and the move its money came in by. */
+  private async dropSale(parts: Disposal[], label: string): Promise<void> {
+    for (const x of parts) await this.trashNote(x.path, label);
+    const pay = parts.find((x) => x.payment)?.payment;
+    const row = pay ? this.data().rows.find((r) => r.id === pay) : undefined;
+    if (row) await this.edit(row.path, label, (t) => changeEntry(t, row, null));
+  }
+  /** Deletes every part of a sale, and the move its money came in by, as one step to undo. */
   async deleteSale(saleId: string): Promise<void> {
     const parts = this.data().disposals.filter((x) => x.sale === saleId);
     if (!parts.length) throw new Error("That sale isn't there.");
-    for (const x of parts) await this.trashNote(x.path, "delete a sale");
+    await this.dropSale(parts, "delete a sale");
+    this.notify();
   }
 
   /** Changes a line that couldn't be read, or takes it out; or a whole note's text, when it isn't one line. */

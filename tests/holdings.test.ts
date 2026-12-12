@@ -7,7 +7,7 @@ const lot = (o: Partial<Lot> = {}): Lot => ({
   path: "L/x.md", id: "a", date: "2023-06-26", metal: "gold", form: "coin", product: "Gold Britannia 1oz", year: null, quantity: 3, grossWeight: 1, weightUnit: "ozt", fineness: 1,
   pricePaidTotal: 480000, currency: "GBP", vatPaid: 0, spotAtPurchase: null, dealer: "", orderRef: "", serial: "", storage: "", cgtExempt: true, cgtGuessed: false, notes: "", invoices: [], payment: null, ...o,
 });
-const sale = (o: Partial<Disposal> = {}): Disposal => ({ path: "S/x.md", id: "d1", sale: "s1", date: "2026-01-10", lotId: "a", quantity: 1, proceedsTotal: 200000, fees: 0, buyer: "", notes: "", ...o });
+const sale = (o: Partial<Disposal> = {}): Disposal => ({ path: "S/x.md", id: "d1", sale: "s1", date: "2026-01-10", lotId: "a", quantity: 1, proceedsTotal: 200000, fees: 0, buyer: "", notes: "", payment: null, ...o });
 
 const lots = [
   lot(),

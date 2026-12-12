@@ -274,7 +274,7 @@ of that credit. Each is an account in the group *Credit at a service*.
 ### Precious metals
 
 Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*), in the **Metals** tab,
-valued at live spot prices. Still being built: recording sales from a window comes next.
+valued at live spot prices, with sales and the gain or loss on each.
 
 <details><summary>More</summary>
 
@@ -293,6 +293,18 @@ valued at live spot prices. Still being built: recording sales from a window com
   else works with no network at all.
 - **In your net worth** the Metals account is worth its melt value at the last price (its row on *Worth* says
   how old), or what it cost when there's no price. Past month ends are at cost: there are no past prices.
+- **Recording a sale** (*Record a sale* on the tab, *Sell some* under a product, or the command): pick the
+  product and how many, and enter what reached you after fees (and the fees, for the record). It fills in which
+  purchases they come from, oldest first, and shows for each what it gets, what those items cost and the gain or
+  loss, marked exempt where the purchase is outside Capital Gains Tax, then the total split into the part CGT
+  applies to and the exempt part. Change how many come from each purchase if you like (for tax the choice can
+  matter); *Oldest first* puts it back. It won't save until the split adds up to the sale. What was received is
+  shared between the purchases by how many came from each, to the penny.
+- **Paid into** logs what you received as a move out of the *Metals* account, so selling isn't income. It's
+  left empty for a sale from before the Ledger began.
+- **Sales** are listed on the tab, newest first, with the gain or loss on each, and a line for this UK tax
+  year (6 April to 5 April): the gain or loss on items CGT applies to, and on exempt ones. A record, not the tax
+  owed. Tap a sale to change or delete it; its move changes or goes with it.
 - **A lot is never changed by a sale.** Selling writes a sale note against it, and what you hold is worked out
   from both. Changing a lot is for putting a mistake right: with a sale against it, the window says what it
   affects, it can't hold fewer than were sold, and it can't be deleted until the sale is.
@@ -541,7 +553,7 @@ All in one folder (`Ledger` by default).
 | `Goals/*.md` | target, date and the accounts that count |
 | `Payslips/*.md` | date, employer, gross, tax, national insurance, pension, student loan, other deductions, net, and the ID of its pay |
 | `Metals/Lots/*.md` | one per purchase of metal: date, metal, form, product, quantity, weight and unit, fineness, paid, VAT, dealer, storage, CGT, invoices, and the ID of its payment |
-| `Metals/Sales/*.md` | one per lot a sale drew from: the sale's ID, the lot, quantity, received, fees |
+| `Metals/Sales/*.md` | one per lot a sale drew from: the sale's ID, the lot, quantity, received, fees, buyer, and the ID of the move its money came in by |
 | `Metals/Presets.md` | your own metal presets, as a table |
 | `Receipts/*` | pictures and PDFs |
 | `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over*, *Needs and wants* and *Not bills* |
@@ -571,7 +583,7 @@ writes nothing into the note.
 
 Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Check against the bank's
 file · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account ·
-Plan a cost · Reports · Add a payslip · Add a metal purchase · Change a metal purchase · Export entries and receipts · Check an account against a statement · Test the
+Plan a cost · Reports · Add a payslip · Add a metal purchase · Change a metal purchase · Record a metal sale · Export entries and receipts · Check an account against a statement · Test the
 latest backup · Lock the Ledger · Undo the last change
 
 ### Network use

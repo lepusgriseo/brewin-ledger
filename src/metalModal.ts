@@ -10,6 +10,7 @@ import { money, plainMoney, toPence } from "./money";
 import { isISO, niceDate, todayISO } from "./dates";
 import { ReceiptBox } from "./receiptUi";
 import { Account, balance } from "./ledger";
+import type { Row } from "./table";
 import { C, LedgerModal, accountOptions, button, checkField, chip, field, selectField, textField } from "./ui";
 
 const FORM_LABEL: Record<Form, string> = { coin: "Coin", bar: "Bar", round: "Round", scrap: "Scrap", jewellery: "Jewellery" };
@@ -19,6 +20,10 @@ const FINENESS: [string, string][] = [["0.9999", "0.9999"], ["0.999", "0.999"], 
 
 /** Where a lot's payment can come from: your own open accounts, not the Metals account itself. */
 export const payers = (accounts: Account[]): Account[] => accounts.filter((a) => !a.closed && !a.metals && a.owner !== "other" && !a.typed);
+
+/** The account money comes and goes by, as a first guess: the spending account with the most in it. */
+export const everydayAccount = (accounts: Account[], rows: Row[], today: string): Account | undefined =>
+  payers(accounts).filter((a) => a.spendable).sort((a, b) => (balance(b, rows, today) ?? 0) - (balance(a, rows, today) ?? 0))[0];
 
 /** The day the Ledger began: the first account's starting balance. Lots bought before it log no payment. */
 export const ledgerStart = (accounts: Account[]): string | null => accounts.filter((a) => a.owner === "me" && a.openingDate).map((a) => a.openingDate!).sort()[0] ?? null;
@@ -106,7 +111,7 @@ export class MetalLotModal extends LedgerModal {
     const who = payers(d.accounts);
     const start = ledgerStart(d.accounts);
     const paidRow = l?.payment ? d.rows.find((r) => r.id === l.payment) : undefined;
-    const everyday = who.filter((a) => a.spendable).sort((a, b) => (balance(b, d.rows, today) ?? 0) - (balance(a, d.rows, today) ?? 0))[0];
+    const everyday = everydayAccount(d.accounts, d.rows, today);
     const from = selectField(el, "Paid from", [["", "Not logged"], ...accountOptions(who, paidRow?.account ?? "")], l ? (paidRow?.account ?? "") : "");
     const fromHint = el.createDiv({ cls: C("muted") });
     let fromTouched = !!l;

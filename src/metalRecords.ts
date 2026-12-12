@@ -109,6 +109,7 @@ export function disposalFrom(path: string, fm: FM): { disposal: Disposal | null;
     fees: fm.fees === null || fm.fees === undefined || fm.fees === "" ? 0 : pence(fm.fees),
     buyer: text(fm.buyer),
     notes: text(fm.notes),
+    payment: text(fm.payment) || null,
   };
   if (!d.id || !d.lotId) return { disposal: null, why: "a sale needs its id and the id of the lot it's from" };
   if (!d.date) return { disposal: null, why: "a sale needs its date" };
@@ -131,6 +132,7 @@ export const disposalFm = (d: Omit<Disposal, "path">, lotNote: string): FM => ({
   fees: asNumber(d.fees),
   buyer: d.buyer || null,
   notes: d.notes || null,
+  payment: d.payment,
 });
 
 export const disposalName = (d: Pick<Disposal, "date" | "quantity">, lot: Pick<Lot, "date" | "product">): string => `${d.date} sold ${d.quantity} ${lot.product} from ${lot.date}`;

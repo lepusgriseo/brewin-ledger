@@ -13,7 +13,7 @@ const lot = (o: Partial<Lot> = {}): Lot => ({
   path: "L/x.md", id: "lot1", date: "2023-06-26", metal: "gold", form: "coin", product: "Gold Britannia 1oz", year: 2023, quantity: 1, grossWeight: 1, weightUnit: "ozt",
   fineness: 0.9999, pricePaidTotal: 160000, currency: "GBP", vatPaid: 0, spotAtPurchase: null, dealer: "A Dealer", orderRef: "", serial: "", storage: "Safe", cgtExempt: true, cgtGuessed: false, notes: "", invoices: [], payment: null, ...o,
 });
-const sale = (o: Partial<Disposal> = {}): Disposal => ({ path: "S/x.md", id: "d1", sale: "s1", date: "2027-01-10", lotId: "lot1", quantity: 1, proceedsTotal: 100000, fees: 0, buyer: "", notes: "", ...o });
+const sale = (o: Partial<Disposal> = {}): Disposal => ({ path: "S/x.md", id: "d1", sale: "s1", date: "2027-01-10", lotId: "lot1", quantity: 1, proceedsTotal: 100000, fees: 0, buyer: "", notes: "", payment: null, ...o });
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
 
 test("the troy ounce, defined once and used both ways", () => {

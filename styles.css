@@ -291,6 +291,11 @@ body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
 .brewin-ledger .brewin-ledger-is-stale { color: var(--text-warning); }
 .brewin-ledger-metal-cell-label { color: var(--text-faint); }
 .brewin-ledger-metal-lots { padding: 0 0 6px 18px; border-bottom: 1px solid var(--background-modifier-border); }
+/* The sale window: how many from each purchase, in a box by its line. */
+.brewin-ledger-sale-part { align-items: flex-start; }
+.brewin-ledger-sale-take { display: grid; gap: 2px; justify-items: end; }
+.brewin-ledger-sale-take input { width: 5.5em; text-align: end; }
+body.is-phone .brewin-ledger-sale-take input { height: 44px; font-size: 16px; }
 /* Four figures across from 760px; the table's eight columns need more room, from 1000px. */
 @container (min-width: 760px) {
   .brewin-ledger-metal-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }

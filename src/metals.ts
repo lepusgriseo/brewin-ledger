@@ -76,6 +76,8 @@ export interface Disposal {
   fees: number;
   buyer: string;
   notes: string;
+  /** The id of the move the money came in by, the same on every part of a sale; null when not logged. */
+  payment: string | null;
 }
 
 // ── Weights ─────────────────────────────────────────────────────────────────
