@@ -10,7 +10,8 @@ import { agreedFor } from "./reconcile";
 import { plainMoney } from "./money";
 import type { Payslip } from "./payslip";
 import { Disposal, Lot, MetalProblems, checkDisposal, checkLot, costHeld, disposalsOf, metalProblems } from "./metals";
-import { disposalFm, disposalFrom, disposalName, lotFm, lotFrom, lotName } from "./metalRecords";
+import { disposalFm, disposalFrom, disposalName, invoiceNamed, lotFm, lotFrom, lotName } from "./metalRecords";
+import { PRESETS_NOTE, Preset, readPresets, withPreset, withoutPreset } from "./metalPresets";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge, payslipFrom } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
@@ -46,6 +47,8 @@ export interface Data {
   lots: Lot[];
   /** Sales of metal, one for each lot a sale drew from. */
   disposals: Disposal[];
+  /** Your own metal product presets (the built-in ones aren't notes). */
+  presets: Preset[];
   cats: Category[];
   /** Budgets from before a change, and for one month only. */
   other: OtherBudget[];
@@ -528,6 +531,7 @@ export class LedgerStore {
     const payslips: Payslip[] = [];
     const lots: Lot[] = [];
     const disposals: Disposal[] = [];
+    let presets: Preset[] = [];
     const problems: Problem[] = [];
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
@@ -551,6 +555,7 @@ export class LedgerStore {
         needs = readNeeds(text);
         notBills = readNotBills(text);
       }
+      else if (rel === PRESETS_NOTE) presets = readPresets(text);
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
         planned = r.planned;
@@ -597,9 +602,9 @@ export class LedgerStore {
     for (const b of bills) {
       for (const n of [b.account, b.kind === "transfer" ? b.to : null]) if (b.active && n && !findAccount(ix, n)) problems.push({ path: b.path, line: 0, raw: "", why: `there's no account called "${n}"` });
     }
-    const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
+    const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(lots.flatMap((l) => l.invoices), this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, lots, disposals, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, lots, disposals, presets, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -662,7 +667,7 @@ export class LedgerStore {
   }
   private linked(): Set<string> {
     const d = this.data();
-    return new Set([...d.rows, ...d.extra].flatMap((r) => r.receipts ?? []).concat(this.held));
+    return new Set([...d.rows, ...d.extra].flatMap((r) => r.receipts ?? []).concat(d.lots.flatMap((l) => l.invoices), this.held));
   }
   readReceipt = (name: string): Promise<ArrayBuffer | null> => this.receipts.read(name, this.files.codec);
   /** When a receipt's file was last changed; null when it isn't on this device. */
@@ -679,11 +684,17 @@ export class LedgerStore {
       return i < 0 ? n : loose.splice(i, 1)[0];
     });
     const work = this.data().rows.filter((r) => r.receipts).map((r) => ({ r, now: found(r) })).filter(({ r, now }) => now.some((n, i) => n !== r.receipts![i] || (isCoded(n) && this.receipts.find(n))));
-    if (!work.length) return;
+    // A lot's invoices, still under the codes they had while encrypted.
+    const lots = this.data().lots.filter((l) => l.invoices.some((n) => isCoded(n) && this.receipts.find(n)));
+    if (!work.length && !lots.length) return;
     await this.alone(async () => {
       for (const { r, now } of work) {
         const receipts = await this.receipts.match(r, now);
         await this.edit(r.path, null, (t) => changeEntry(t, r, { ...r, receipts }));
+      }
+      for (const l of lots) {
+        const invoices = await this.receipts.match(invoiceNamed(l), l.invoices);
+        await this.setProps(l.path, { invoices: invoices.map((n) => `[[${n}]]`) }, null);
       }
       this.receipts.forget();
     });
@@ -714,6 +725,7 @@ export class LedgerStore {
     for (const r of [...d.rows, ...d.extra].filter((x) => x.receipts?.includes(from))) {
       await this.edit(r.path, null, (t) => changeEntry(t, r, { ...r, receipts: r.receipts!.map((n) => (n === from ? to : n)) }));
     }
+    for (const l of d.lots.filter((x) => x.invoices.includes(from))) await this.setProps(l.path, { invoices: l.invoices.map((n) => `[[${n === from ? to : n}]]`) }, null);
   }
 
   async add(e: Entry, files: Attach[] = []): Promise<void> {
@@ -918,38 +930,132 @@ export class LedgerStore {
       if (![...this.texts.keys()].some((p) => same(p, path)) && !(await this.files.exists(path))) return pick;
     }
   }
-  /** Adds a lot. Nothing is corrected: anything that doesn't add up is refused, field by field. */
-  async addLot(lot: Omit<Lot, "path" | "id"> & { id?: string }, today = todayISO()): Promise<Lot> {
-    const full: Omit<Lot, "path"> = { ...lot, id: lot.id || newId() };
+  /** The Metals account, made the first time a lot is added: lots count in net worth through it. */
+  private async metalsAccount(): Promise<string> {
+    const have = this.data().accounts.find((a) => a.metals && !a.closed);
+    if (have) return have.name;
+    const taken = (n: string) => this.data().accounts.some((a) => same(a.name, n));
+    const name = !taken("Metals") ? "Metals" : !taken("Precious metals") ? "Precious metals" : `Metals ${newId()}`;
+    await this.createNote("accounts", name, accountFm({ bank: "", group: "Investment", owner: "me", typed: true, metals: true, values: [], opening: null, openingDate: null, rate: 0, spendable: false, closed: false, checked: null, agreed: [], potOf: null }));
+    return name;
+  }
+  /**
+   * Saves a lot's new invoice files, gives every one a name that matches the lot (unless encrypted:
+   * those keep their codes), then writes the lot. If writing fails, files made for it go again.
+   */
+  private async withInvoices(l: Omit<Lot, "path">, files: Attach[], write: (l: Omit<Lot, "path">) => Promise<void>): Promise<void> {
+    if (!this.isOpen) throw new Error("The Ledger is locked.");
+    const { pub } = this;
+    const named = invoiceNamed(l);
+    const were = l.invoices;
+    this.filing++;
+    let now = were;
+    let fresh: string[] = [];
+    try {
+      if (!pub) now = await this.receipts.match(named, were);
+      fresh = await this.receipts.add(named, files, pub);
+      await write({ ...l, invoices: [...now, ...fresh] });
+    } catch (err) {
+      const used = this.linked();
+      for (const n of fresh) if (!used.has(n)) await this.receipts.bin(n);
+      if (!now.some((n, i) => n !== were[i] && used.has(n))) await this.receipts.unmatch(were, now);
+      throw err;
+    } finally {
+      this.filing--;
+    }
+  }
+  /** The move that paid for a lot: from an account into the Metals account, so it isn't spending. */
+  private paymentOf = (l: Omit<Lot, "path">, from: string, to: string, id = newId()): Entry => ({ date: l.date, amount: l.pricePaidTotal, what: l.product, category: TRANSFER, account: from, to, for: "", note: "", id });
+
+  /**
+   * Adds a lot, its invoices, and (when `paidFrom` is given) the move that paid for it, as one step to
+   * undo. Nothing is corrected: anything that doesn't add up is refused, field by field.
+   */
+  async addLot(lot: Omit<Lot, "path" | "id" | "payment"> & { id?: string }, opts: { files?: Attach[]; paidFrom?: string | null } = {}, today = todayISO()): Promise<Lot> {
+    const full: Omit<Lot, "path"> = { ...lot, id: lot.id || newId(), payment: null };
     const p = checkLot(full, today);
+    if (opts.paidFrom && !findAccount(this.data().ix, opts.paidFrom)) p.paidFrom = `There's no account called ${opts.paidFrom}.`;
     if (Object.keys(p).length) throw new MetalProblems(p);
     if (this.data().lots.some((l) => l.id === full.id)) throw new Error(`There's already a lot with the id ${full.id}.`);
-    const path = await this.createNote("lots", await this.freeName("lots", lotName(full)), lotFm(full));
-    return { ...full, path };
+    if (opts.paidFrom) full.payment = newId();
+    let path = "";
+    let saved = full;
+    await this.withInvoices(full, opts.files ?? [], async (x) => {
+      saved = x;
+      path = await this.createNote("lots", await this.freeName("lots", lotName(x)), lotFm(x));
+    });
+    // After the lot, so the step to undo is named after it.
+    const account = await this.metalsAccount();
+    if (opts.paidFrom) await this.put(this.paymentOf(full, opts.paidFrom, account, full.payment!), `add ${full.product}`);
+    this.notify();
+    return { ...saved, path };
   }
   /**
    * Changes a lot. A lot is the record of a purchase, so this is for putting a mistake right. With sales
-   * against it, it can't hold fewer items than were sold, or be bought after the first of them.
+   * against it, it can't hold fewer items than were sold, or be bought after the first of them. Its
+   * payment follows: changed with it, added, or taken away (`paidFrom` null). Undefined leaves it be.
    */
-  async updateLot(lot: Lot, next: Omit<Lot, "path" | "id">, today = todayISO()): Promise<Lot> {
-    const full: Omit<Lot, "path"> = { ...next, id: lot.id };
+  async updateLot(lot: Lot, next: Omit<Lot, "path" | "id" | "payment">, opts: { files?: Attach[]; paidFrom?: string | null } = {}, today = todayISO()): Promise<Lot> {
+    const d = this.data();
+    const full: Omit<Lot, "path"> = { ...next, id: lot.id, payment: lot.payment };
     const p = checkLot(full, today);
-    const sales = disposalsOf(lot, this.data().disposals);
-    const sold = sales.reduce((s, d) => s + d.quantity, 0);
+    const sales = disposalsOf(lot, d.disposals);
+    const sold = sales.reduce((s, x) => s + x.quantity, 0);
     if (!p.quantity && full.quantity < sold) p.quantity = `${sold} of these have been sold already.`;
-    const first = sales.map((d) => d.date).sort()[0];
+    const first = sales.map((x) => x.date).sort()[0];
     if (!p.date && first && full.date > first) p.date = `It was sold from on ${first}, before that.`;
+    if (opts.paidFrom && !findAccount(d.ix, opts.paidFrom)) p.paidFrom = `There's no account called ${opts.paidFrom}.`;
     if (Object.keys(p).length) throw new MetalProblems(p);
+    const paid = lot.payment ? d.rows.find((r) => r.id === lot.payment) ?? null : null;
+    const from = opts.paidFrom === undefined ? (paid?.account ?? null) : opts.paidFrom;
+    if (!from) full.payment = null;
+    else if (!paid) full.payment = newId();
+    const dropped = lot.invoices.filter((n) => !next.invoices.includes(n));
     let path = lot.path;
-    if (lotName(full) !== lotName(lot)) path = await this.renameNote(path, await this.freeName("lots", lotName(full)));
-    await this.updateNote(path, lotFm(full), `change ${full.product}`);
+    const label = `change ${full.product}`;
+    await this.withInvoices(full, opts.files ?? [], async (x) => {
+      if (lotName(x) !== lotName(lot)) path = await this.renameNote(path, await this.freeName("lots", lotName(x)));
+      await this.setProps(path, lotFm(x), label);
+      full.invoices = x.invoices;
+    });
+    const account = from ? await this.metalsAccount() : "";
+    if (paid && !from) await this.edit(paid.path, label, (t) => changeEntry(t, paid, null));
+    else if (paid && from) {
+      const { path: _p, line: _l, raw: _r, ...was } = paid;
+      const e: Entry = { ...was, ...this.paymentOf(full, from, paid.to ?? account, paid.id) };
+      if (monthOf(e.date) === monthOf(paid.date)) await this.edit(paid.path, label, (t) => changeEntry(t, paid, e));
+      else {
+        await this.edit(paid.path, label, (t) => changeEntry(t, paid, null));
+        await this.put(e, label);
+      }
+    } else if (from) await this.put(this.paymentOf(full, from, account, full.payment!), label);
+    await this.dropReceipts(dropped);
+    this.notify();
     return { ...full, path };
   }
-  /** Deletes a lot, unless a sale draws from it: those go first, so no sale is left without its lot. */
+  /**
+   * Deletes a lot with its invoices and the move that paid for it, as one step to undo; unless a sale
+   * draws from it: those go first, so no sale is left without its lot.
+   */
   async deleteLot(lot: Lot): Promise<void> {
-    const sales = disposalsOf(lot, this.data().disposals);
+    const d = this.data();
+    const sales = disposalsOf(lot, d.disposals);
     if (sales.length) throw new Error(`${sales.length} sale${sales.length === 1 ? " draws" : "s draw"} from this lot. Delete ${sales.length === 1 ? "it" : "them"} first.`);
-    await this.trashNote(lot.path, `delete ${lot.product}`);
+    const label = `delete ${lot.product}`;
+    await this.trashNote(lot.path, label);
+    const paid = lot.payment ? d.rows.find((r) => r.id === lot.payment) : undefined;
+    if (paid) await this.edit(paid.path, label, (t) => changeEntry(t, paid, null));
+    await this.dropReceipts(lot.invoices);
+    this.notify();
+  }
+  /** Saves one of your own presets, in place of any with the same product name. */
+  async savePreset(preset: Preset): Promise<void> {
+    await this.edit(`${this.folder}/${PRESETS_NOTE}`, `save the preset ${preset.product}`, (t) => withPreset(t, preset));
+    this.notify();
+  }
+  async deletePreset(product: string): Promise<void> {
+    await this.edit(`${this.folder}/${PRESETS_NOTE}`, `delete the preset ${product}`, (t) => withoutPreset(t, product));
+    this.notify();
   }
   /**
    * Records a sale: one note for each lot it draws from, sharing one sale id and saved as one step to

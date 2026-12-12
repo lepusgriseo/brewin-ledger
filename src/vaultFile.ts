@@ -12,7 +12,7 @@ const SEALED = "Added while locked.md";
 const NOTES = "Notes";
 const SEALED_HEAD = "Entries added while the Ledger was locked. They join it the next time it's unlocked.\n\n";
 /** Where the Ledger's own notes are when they're plain. Anything else in the folder is left alone. */
-const OURS = /^(Budget\.md|Planned\.md|(Transactions|Accounts|Bills|Goals|Payslips|Metals\/Lots|Metals\/Sales)\/.+\.md)$/;
+const OURS = /^(Budget\.md|Planned\.md|(Transactions|Accounts|Bills|Goals|Payslips|Metals\/Lots|Metals\/Sales)\/.+\.md|Metals\/Presets\.md)$/;
 
 /** An encrypted note, opened. */
 interface Opened {

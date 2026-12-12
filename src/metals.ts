@@ -56,6 +56,8 @@ export interface Lot {
   notes: string;
   /** Invoices: file names in the Ledger's Receipts folder. */
   invoices: string[];
+  /** The id of the move that paid for it, when the payment is in the Ledger. */
+  payment: string | null;
 }
 
 export interface Disposal {

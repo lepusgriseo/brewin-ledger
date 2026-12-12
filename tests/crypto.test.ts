@@ -72,7 +72,7 @@ test("an altered line is kept and marked, and the others still read", async () =
   const lines = (await codec.encode(REL, t)).split("\n");
   const at = 2 + t.split("\n").findIndex((l) => l.includes("| b |"));
   const was = lines[at];
-  lines[at] = (was[20] === "A" ? "B" : "A") + was.slice(1);
+  lines[at] = (was[0] === "A" ? "B" : "A") + was.slice(1);
   const d = await codec.decode(lines.join("\n"));
   const r = readMonth(REL, d.parts[0]);
   assert.deepEqual(r.rows.map((x) => x.id), ["a", "c"]);

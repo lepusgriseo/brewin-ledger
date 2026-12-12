@@ -131,6 +131,11 @@
 /* Obsidian puts the calendar button over the start of a date; leave it room. */
 .brewin-ledger-window .brewin-ledger-field input[type="date"] { padding-inline-start: 28px; }
 .brewin-ledger-window .brewin-ledger-field input.is-wrong { border-color: var(--text-error); }
+.brewin-ledger-window .brewin-ledger-field select.is-wrong, .brewin-ledger-window .brewin-ledger-field textarea.is-wrong { border-color: var(--text-error); }
+.brewin-ledger-field-error { color: var(--text-error); font-size: var(--font-ui-smaller); }
+/* Fields line up by their boxes; a message under one would push its row-mate down, so then they line up at the top. */
+.brewin-ledger-form.brewin-ledger-has-error { align-items: start; }
+.brewin-ledger-window .brewin-ledger-field textarea { width: 100%; }
 .brewin-ledger-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .brewin-ledger-check > div { flex: 1; min-width: 0; }
 .brewin-ledger-inline { display: flex; align-items: end; gap: 8px; }

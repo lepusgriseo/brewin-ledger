@@ -11,7 +11,7 @@ import { acc } from "./helpers";
 
 const lot = (o: Partial<Lot> = {}): Lot => ({
   path: "L/x.md", id: "lot1", date: "2023-06-26", metal: "gold", form: "coin", product: "Gold Britannia 1oz", year: 2023, quantity: 1, grossWeight: 1, weightUnit: "ozt",
-  fineness: 0.9999, pricePaidTotal: 160000, currency: "GBP", vatPaid: 0, spotAtPurchase: null, dealer: "A Dealer", orderRef: "", serial: "", storage: "Safe", cgtExempt: true, cgtGuessed: false, notes: "", invoices: [], ...o,
+  fineness: 0.9999, pricePaidTotal: 160000, currency: "GBP", vatPaid: 0, spotAtPurchase: null, dealer: "A Dealer", orderRef: "", serial: "", storage: "Safe", cgtExempt: true, cgtGuessed: false, notes: "", invoices: [], payment: null, ...o,
 });
 const sale = (o: Partial<Disposal> = {}): Disposal => ({ path: "S/x.md", id: "d1", sale: "s1", date: "2027-01-10", lotId: "lot1", quantity: 1, proceedsTotal: 100000, fees: 0, buyer: "", notes: "", ...o });
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
@@ -185,4 +185,41 @@ test("a Metals account: valued from its lots, not from entries, and kept out of 
   const w = worthOverTime([main, held], [], "2026-12-12");
   assert.equal(w[0].month, "2026-12");
   assert.equal(w[w.length - 1].total, 50000 + 160000);
+});
+
+import { BUILT_IN, allPresets, matchPresets, readPresets, withPreset, withoutPreset } from "../src/metalPresets";
+import { invoiceNamed } from "../src/metalRecords";
+
+test("built-in presets make sense: fine weights come out as each coin's metal content", () => {
+  for (const p of BUILT_IN) assert.deepEqual(checkLot({ ...lot(), metal: p.metal, form: p.form, product: p.product, grossWeight: p.weight, weightUnit: p.unit, fineness: p.fineness }, "2026-12-12"), {}, p.product);
+  const ozOf = (name: string) => { const p = BUILT_IN.find((x) => x.product === name)!; return fineOzt({ grossWeight: p.weight, weightUnit: p.unit, fineness: p.fineness }, 1); };
+  near(ozOf("Gold Sovereign"), 0.2354, 1e-4);
+  near(ozOf("Krugerrand 1oz"), 1.0000, 2e-4);
+  near(ozOf("Gold Britannia 1oz"), 1.0033, 1e-3);
+  // Only UK legal tender coins are exempt.
+  assert.deepEqual(BUILT_IN.filter((p) => p.cgtExempt).map((p) => p.form), BUILT_IN.filter((p) => p.cgtExempt).map(() => "coin"));
+  assert.equal(BUILT_IN.find((p) => p.product === "Krugerrand 1oz")!.cgtExempt, false);
+});
+
+test("your presets: kept in a table, replacing a built-in one of the same name, found by any word", () => {
+  let t = withPreset("", { product: "Silver Britannia 1oz", metal: "silver", form: "coin", weight: 31.1, unit: "g", fineness: 0.999, cgtExempt: true, own: true });
+  t = withPreset(t, { product: "Tudor Beasts 10oz | silver", metal: "silver", form: "coin", weight: 312.07, unit: "g", fineness: 0.9999, cgtExempt: true, own: true });
+  assert.match(t, /\| Product \| Metal \| Form \| Weight \| Unit \| Fineness \| CGT exempt \|/);
+  const own = readPresets(t);
+  assert.deepEqual(own.map((p) => [p.product, p.weight, p.cgtExempt]), [["Silver Britannia 1oz", 31.1, true], ["Tudor Beasts 10oz / silver", 312.07, true]]);
+  const all = allPresets(own);
+  assert.equal(all.filter((p) => p.product === "Silver Britannia 1oz").length, 1);
+  assert.equal(all.find((p) => p.product === "Silver Britannia 1oz")!.weight, 31.1, "yours wins");
+  assert.deepEqual(matchPresets(all, "sov").map((p) => p.product), ["Gold Sovereign", "Gold Half Sovereign"]);
+  assert.deepEqual(matchPresets(all, "brit 1oz").map((p) => p.product).slice(0, 2), ["Silver Britannia 1oz", "Gold Britannia 1oz"]);
+  assert.deepEqual(matchPresets(all, ""), []);
+  assert.deepEqual(readPresets(withoutPreset(t, "silver britannia 1OZ")).map((p) => p.product), ["Tudor Beasts 10oz / silver"]);
+  // A row that doesn't make sense is left out.
+  assert.equal(readPresets(t + "| Odd | tin | coin | 1 | g | 0.9 | no |\n| Odd2 | gold | coin | 1 | g | 99 | no |\n").length, 2);
+});
+
+test("a lot's invoice is named after it, and its payment is kept by id", () => {
+  assert.deepEqual(invoiceNamed(lot()), { date: "2023-06-26", what: "Gold Britannia 1oz invoice", amount: 160000 });
+  const { path: _p, ...rest } = lot({ payment: "pay1" });
+  assert.equal(lotFrom("x", JSON.parse(JSON.stringify(lotFm(rest)))).lot?.payment, "pay1");
 });

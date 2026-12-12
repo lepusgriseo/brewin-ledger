@@ -33,6 +33,7 @@ It only records. It never moves real money.
 - [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
 - [**Credit at a service**](#credit-at-a-service): money paid in ahead to a VPN or email provider, with a warning before it runs out.
+- [**Precious metals**](#precious-metals): gold and silver bought, one note per purchase, counted in your worth. Still being built.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
 - [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
@@ -270,6 +271,34 @@ of that credit. Each is an account in the group *Credit at a service*.
 
 </details>
 
+### Precious metals
+
+Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*). Still being built: so
+far there's the purchase window, opened by the commands *Add a metal purchase* and *Change a metal purchase*.
+The Metals tab, live prices and sales come next.
+
+<details><summary>More</summary>
+
+- **A lot is never changed by a sale.** Selling writes a sale note against it, and what you hold is worked out
+  from both. Changing a lot is for putting a mistake right: with a sale against it, the window says what it
+  affects, it can't hold fewer than were sold, and it can't be deleted until the sale is.
+- **Presets** fill in a product's weight, fineness and Capital Gains Tax status: Britannias, Sovereigns,
+  Krugerrands, Maple Leafs and bars from 1oz to 1kg, plus your own (*Save these details as a preset*, kept in
+  `Metals/Presets.md`). Every field stays yours to change.
+- **As you type** it works out the fine weight and what you paid per troy ounce of pure metal, which shows a
+  mistyped weight or fineness before it's saved. With the spot price on the day, it shows the premium paid too.
+- **Wrong values are refused, not corrected,** with the reason next to the field: fineness is 0 to 1, quantity
+  a whole number from 1, weight more than 0, and the date not in the future.
+- **Capital Gains Tax:** UK legal tender coins are outside it; bars and foreign coins aren't. The box starts as
+  a guess from the product's name, or the preset's value, and says which until you set it. It's a record, not
+  tax advice.
+- **Paid from** logs the total as a move into the *Metals* account, so buying isn't spending. It's left empty
+  for a purchase from before the Ledger began. The Metals account is made with your first purchase and is
+  worth what its lots cost, until live prices come.
+- **Invoices** attach like receipts and are named after the purchase.
+
+</details>
+
 ### Ahead
 
 The next 12 months of income, bills, planned costs and everyday spending, with the lowest point. Try "what if I
@@ -496,6 +525,9 @@ All in one folder (`Ledger` by default).
 | `Bills/*.md` | one per bill, income or regular transfer |
 | `Goals/*.md` | target, date and the accounts that count |
 | `Payslips/*.md` | date, employer, gross, tax, national insurance, pension, student loan, other deductions, net, and the ID of its pay |
+| `Metals/Lots/*.md` | one per purchase of metal: date, metal, form, product, quantity, weight and unit, fineness, paid, VAT, dealer, storage, CGT, invoices, and the ID of its payment |
+| `Metals/Sales/*.md` | one per lot a sale drew from: the sale's ID, the lot, quantity, received, fees |
+| `Metals/Presets.md` | your own metal presets, as a table |
 | `Receipts/*` | pictures and PDFs |
 | `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over*, *Needs and wants* and *Not bills* |
 | `Planned.md` | one-off costs still to come |
@@ -524,7 +556,7 @@ writes nothing into the note.
 
 Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Check against the bank's
 file · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account ·
-Plan a cost · Reports · Add a payslip · Export entries and receipts · Check an account against a statement · Test the
+Plan a cost · Reports · Add a payslip · Add a metal purchase · Change a metal purchase · Export entries and receipts · Check an account against a statement · Test the
 latest backup · Lock the Ledger · Undo the last change
 
 ### Network use

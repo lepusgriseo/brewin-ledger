@@ -52,6 +52,7 @@ export function lotFrom(path: string, fm: FM): { lot: Lot | null; why: string | 
     cgtGuessed: yes(fm["cgt guessed"]),
     notes: text(fm.notes),
     invoices: names(fm.invoices),
+    payment: text(fm.payment) || null,
   };
   if (!lot.id) return { lot: null, why: "a lot needs its id" };
   // Not read is better than read wrong: a lot that doesn't add up is reported, and left out of every sum.
@@ -85,7 +86,11 @@ export const lotFm = (l: Omit<Lot, "path">): FM => ({
   "cgt guessed": l.cgtGuessed ? true : null,
   notes: l.notes || null,
   invoices: l.invoices.length ? l.invoices.map((n) => `[[${n}]]`) : null,
+  payment: l.payment,
 });
+
+/** What a lot's invoice files are named after: "2023-06-26 Gold Britannia 1oz invoice 1600.00.pdf". */
+export const invoiceNamed = (l: Pick<Lot, "date" | "product" | "pricePaidTotal">): { date: string; what: string; amount: number } => ({ date: l.date, what: `${l.product} invoice`, amount: l.pricePaidTotal });
 
 /** A lot's note name: the date and product, which is how it's found by eye. */
 export const lotName = (l: Pick<Lot, "date" | "product">): string => `${l.date} ${l.product}`;
