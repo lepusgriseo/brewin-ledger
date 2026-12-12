@@ -3,7 +3,7 @@
 
 import { ItemView, Notice, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, CategoryLine, GROUPS, OWNER_LABEL, PERSON, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
+import { Account, CategoryLine, GROUPS, byBank, OWNER_LABEL, PERSON, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
 import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, posting, priceChange, repeatOf, upcoming, yearly } from "./bills";
 import { billFm } from "./records";
 import { averageMonths, billsToCome, lookAhead } from "./forecast";
@@ -43,6 +43,8 @@ import { isToSort, placeMove } from "./sealed";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
+/** Per device: how Worth puts accounts together, "bank" (the default) or "kind". */
+const ACCOUNTS_BY = "brewin-ledger-accounts-by";
 export type Tab = "month" | "bills" | "worth" | "ahead";
 export const TABS: [Tab, string][] = [["month", "Month"], ["bills", "Bills"], ["worth", "Worth"], ["ahead", "Ahead"]];
 
@@ -651,20 +653,26 @@ export class LedgerView extends ItemView {
     const cols = body.createDiv({ cls: C("cols") });
     const left = cols.createDiv();
     const acc = left.createDiv({ cls: C("card") });
-    acc.createDiv({ cls: C("card-title"), text: "Accounts" });
+    const ah = acc.createDiv({ cls: C("card-head") });
+    ah.createDiv({ cls: C("card-title"), text: "Accounts" });
+    const by = this.app.loadLocalStorage(ACCOUNTS_BY) === "kind" ? "kind" : "bank";
+    segments(ah, "Put accounts together by", [["bank", "By bank"], ["kind", "By kind"]], by, (v) => {
+      this.app.saveLocalStorage(ACCOUNTS_BY, v === "bank" ? null : v);
+      this.render();
+    });
     // Pots are listed under their account, not beside it.
     const open = d.accounts.filter((a) => !a.closed && !(a.potOf && findAccount(d.ix, a.potOf)?.closed === false));
     if (!open.length) acc.createDiv({ cls: C("muted"), text: "No accounts yet." });
     const mine = open.filter((a) => a.owner === "me" && a.group !== PERSON);
-    const groups = [...new Set([...GROUPS, ...mine.map((a) => a.group)])];
-    for (const g of groups) {
-      const list = mine.filter((a) => a.group === g);
-      if (!list.length) continue;
+    const sets = by === "bank"
+      ? byBank(mine).map((g) => ({ name: g.bank, list: g.accounts }))
+      : [...new Set([...GROUPS, ...mine.map((a) => a.group)])].map((g) => ({ name: g, list: mine.filter((a) => a.group === g) })).filter((g) => g.list.length);
+    for (const { name, list } of sets) {
       const h = acc.createDiv({ cls: C("day") });
-      h.createSpan({ text: g });
+      h.createSpan({ text: name });
       const known = list.map((a) => whole(a, d.accounts, d.rows, today)).filter((b): b is number => b !== null);
       h.createSpan({ cls: C("num"), text: known.length ? this.cur(known.reduce((s, b) => s + b, 0)) : "–" });
-      for (const a of list) this.accountRow(acc, a, d, today);
+      for (const a of list) this.accountRow(acc, a, d, today, by === "bank");
     }
     this.drawPeople(left, d, today, open.filter((a) => a.owner === "me" && a.group === PERSON));
     this.drawIsa(left, d, today);
@@ -699,14 +707,15 @@ export class LedgerView extends ItemView {
     if (s.firstShort) return s.covers ? `covers ${s.covers} renewal${s.covers === 1 ? "" : "s"}, then ${this.cur(s.firstShort.short)} short` : `${this.cur(s.firstShort.short)} short on ${niceDate(s.firstShort.date, today)}`;
     return `covers ${s.covers === 1 ? "the next renewal" : `${s.covers} renewals`}, to ${niceDate(s.uses.filter((u) => u.change < 0).pop()!.date, today)}`;
   }
-  private accountRow(parent: HTMLElement, a: Account, d: Data, today: string): void {
+  /** One account, with its pots under it. Under a bank's heading it says its kind rather than its bank. */
+  private accountRow(parent: HTMLElement, a: Account, d: Data, today: string, underBank = false): void {
     const r = parent.createDiv({ cls: C("entry") });
     const m = r.createDiv({ cls: C("grow") });
     m.createDiv({ cls: C("entry-what"), text: potLabel(a) });
     const b = whole(a, d.accounts, d.rows, today);
     const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
     const age = last ? daysBetween(last, today) : 0;
-    m.createDiv({ cls: C("muted"), text: [a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
+    m.createDiv({ cls: C("muted"), text: [underBank ? a.group : a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
     r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
     tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
     const pots = potsOf(a, d.accounts).filter((x) => !x.closed || balance(x, d.rows, today));

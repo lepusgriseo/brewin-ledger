@@ -182,10 +182,13 @@ What came in, split into needs, wants and what was kept, against 50/30/20 or you
 
 ### Worth
 
-Your accounts by group, net worth over time, and when you'll reach your goals.
+Your accounts by bank, net worth over time, and when you'll reach your goals.
 
 <details><summary>More</summary>
 
+- **By bank or by kind:** accounts are listed under their bank, A to Z, each bank with its total, so they're
+  easy to check against the bank's app. Each row then says its kind. *By kind* lists them under Current, Savings
+  and so on instead. The choice is kept on each device.
 - **Pots** split an account into parts, each with its own balance: an ISA with a holiday pot. The account shows
   them added up.
   - Filling a pot moves money out of its account's own balance. Closing one puts it back.

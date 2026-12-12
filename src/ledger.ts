@@ -147,6 +147,27 @@ export function joinPots(list: Account[]): { accounts: Account[]; why: { account
   return { accounts, why };
 }
 /** An account's pots, by name. */
+/** Name for accounts with no bank typed. */
+export const NO_BANK = "No bank";
+
+/**
+ * Accounts put together by bank (as typed, ignoring case), banks A to Z with "No bank" last; inside one,
+ * by kind in the order of GROUPS, then by name.
+ */
+export function byBank(accounts: Account[]): { bank: string; accounts: Account[] }[] {
+  const out = new Map<string, { bank: string; accounts: Account[] }>();
+  for (const a of accounts) {
+    const bank = a.bank.trim() || NO_BANK;
+    const k = bank === NO_BANK ? "" : bank.toLowerCase();
+    const g = out.get(k) ?? { bank, accounts: [] };
+    g.accounts.push(a);
+    out.set(k, g);
+  }
+  const kind = (a: Account) => (GROUPS.indexOf(a.group) + GROUPS.length + 1) % (GROUPS.length + 1);
+  for (const g of out.values()) g.accounts.sort((x, y) => kind(x) - kind(y) || x.name.localeCompare(y.name));
+  return [...out.values()].sort((x, y) => (x.bank === NO_BANK ? 1 : 0) - (y.bank === NO_BANK ? 1 : 0) || x.bank.localeCompare(y.bank, undefined, { sensitivity: "base" }));
+}
+
 export const potsOf = (a: Account, list: Iterable<Account>): Account[] => [...list].filter((x) => x.potOf && same(x.potOf, a.name)).sort((x, y) => x.name.localeCompare(y.name));
 /** What its pots hold together. */
 export const inPots = (a: Account, list: Iterable<Account>, rows: Row[], on: string): number => potsOf(a, list).reduce((s, p) => s + (balance(p, rows, on) ?? 0), 0);
