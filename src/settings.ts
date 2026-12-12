@@ -9,7 +9,8 @@ import { TestBackupModal, TestCodeModal } from "./testModals";
 
 export { DEFAULT_SETTINGS, cleanSettings } from "./settingsData";
 export type { FeatureSwitch, LedgerSettings } from "./settingsData";
-import { DEFAULT_SETTINGS, FeatureSwitch, LOCK_AFTER } from "./settingsData";
+import { DEFAULT_SETTINGS, FeatureSwitch, LOCK_AFTER, SPOT_MINUTES } from "./settingsData";
+import { PROVIDERS, providerById } from "./prices";
 
 export class LedgerSettingTab extends PluginSettingTab {
   constructor(app: App, private plugin: BrewinLedgerPlugin) {
@@ -121,6 +122,34 @@ export class LedgerSettingTab extends PluginSettingTab {
       ]),
       feature("receiptsOn", "📷 Receipts", "Pictures and PDFs kept with entries.", "Adding them to an entry. Off, entries that have them still show them."),
       feature("payslipsOn", "💼 Payslips", "Gross pay, tax, National Insurance and pension, with tax-year totals.", "The Pay page in Reports, and Add a payslip."),
+      page("🪙 Metal prices", "Live spot prices for the Metals tab, and how long one is kept.", [
+        note("Prices are asked for only when you open the Metals tab and the last ones are older than the time below, or when you tap Refresh there. Never when Obsidian starts, never in the background. The request names a metal and a currency, nothing else; nothing about what you hold is sent. The last prices are kept on this device only."),
+        settingRow("Prices from", "Off: metal is valued at what you paid for it.", (row) =>
+          row.addDropdown((d) => {
+            for (const p of PROVIDERS) d.addOption(p.id, p.label);
+            d.addOption("off", "Off");
+            d.setValue(s.spotProvider).onChange(async (v) => {
+              s.spotProvider = v;
+              await this.plugin.saveSettings();
+              this.plugin.redraw();
+              this.update();
+            });
+          }),
+        ),
+        {
+          ...settingRow("Keep a price for", "How old the last price may be before the Metals tab asks again.", (row) =>
+            row.addDropdown((d) => {
+              for (const n of SPOT_MINUTES) d.addOption(String(n), n < 60 ? `${n} minutes` : n === 60 ? "1 hour" : n < 1440 ? `${n / 60} hours` : "1 day");
+              d.setValue(String(s.spotMinutes)).onChange(async (v) => {
+                s.spotMinutes = Number(v);
+                await this.plugin.saveSettings();
+                this.plugin.redraw();
+              });
+            }),
+          ),
+          visible: () => s.spotProvider !== "off",
+        },
+      ], () => providerById(s.spotProvider)?.label.replace(/ \(.*\)$/, "") ?? "Off"),
       feature("inventoryLine", "📦 What you own", "A line from Brewin Inventory on the Worth tab.", "What Inventory says you paid for what you own. Not added to net worth."),
     ];
     return [group("General", general), group("Features", features)];

@@ -286,24 +286,28 @@ body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
 .brewin-ledger-metal-product .brewin-ledger-metal-at-product { overflow-wrap: anywhere; }
 .brewin-ledger-metal-product .brewin-ledger-metal-at-cost-top { text-align: end; font-variant-numeric: tabular-nums; }
 .brewin-ledger-metal-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
-.brewin-ledger-metal-meta .brewin-ledger-metal-at-cost { display: none; }
+.brewin-ledger-metal-meta .brewin-ledger-metal-wide-only { display: none; }
+.brewin-ledger-metal-spot { display: grid; gap: 2px; }
+.brewin-ledger .brewin-ledger-is-stale { color: var(--text-warning); }
 .brewin-ledger-metal-cell-label { color: var(--text-faint); }
 .brewin-ledger-metal-lots { padding: 0 0 6px 18px; border-bottom: 1px solid var(--background-modifier-border); }
-/* Wide: Product · Qty · Fine weight · Avg cost · Cost basis · Premium, the last five inside the row's second column. */
+/* Four figures across from 760px; the table's eight columns need more room, from 1000px. */
 @container (min-width: 760px) {
   .brewin-ledger-metal-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* Wide: Product · Qty · Fine weight · Avg cost · Cost basis · Melt value · Gain/loss · Premium, the last seven inside the row's second column. */
+@container (min-width: 1000px) {
   .brewin-ledger-metal-sort { display: none; }
-  .brewin-ledger-metal-cols, .brewin-ledger-metal-product { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 10px; align-items: center; padding: 0 4px; }
+  .brewin-ledger-metal-cols, .brewin-ledger-metal-product { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 8fr); gap: 10px; align-items: center; padding: 0 4px; }
   .brewin-ledger-metal-product { padding: 8px 4px; }
-  .brewin-ledger-metal-cols-rest { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .brewin-ledger-metal-cols-rest { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
   .brewin-ledger-metal-product .brewin-ledger-metal-at-cost-top { display: none; }
-  .brewin-ledger-metal-meta { grid-column: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; color: inherit; font-size: inherit; }
-  .brewin-ledger-metal-meta .brewin-ledger-metal-at-cost { display: block; order: 4; }
-  .brewin-ledger-metal-meta .brewin-ledger-metal-at-premium { order: 5; }
+  .brewin-ledger-metal-meta { grid-column: auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; color: inherit; font-size: var(--font-ui-small); }
+  .brewin-ledger-metal-meta .brewin-ledger-metal-wide-only { display: block; }
   .brewin-ledger-metal-meta .brewin-ledger-metal-cell { text-align: end; }
   .brewin-ledger-metal-cell-label { display: none; }
   /* As heavy as Obsidian's own button:not(.clickable-icon) rule, so it wins. */
-  .brewin-ledger-metal-cols button.brewin-ledger-metal-col, .brewin-ledger-metal-cols button.brewin-ledger-metal-col:hover { background: none; box-shadow: none; border: none; padding: 4px 0; height: auto; color: var(--text-muted); font-size: var(--font-ui-smaller); justify-content: flex-end; }
+  .brewin-ledger-metal-cols button.brewin-ledger-metal-col, .brewin-ledger-metal-cols button.brewin-ledger-metal-col:hover { background: none; box-shadow: none; border: none; padding: 4px 0; height: auto; color: var(--text-muted); font-size: var(--font-ui-smaller); justify-content: flex-end; white-space: normal; text-align: end; }
   .brewin-ledger-metal-cols button.brewin-ledger-metal-at-product { justify-content: flex-start; }
   .brewin-ledger-metal-cols button.is-active { color: var(--text-normal); text-decoration: underline; }
 }

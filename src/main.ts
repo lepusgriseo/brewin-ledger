@@ -5,6 +5,7 @@ import { CsvModal } from "./csvModal";
 import { ReportsModal } from "./reportsModal";
 import { PayslipModal } from "./payslipModal";
 import { LotPicker, MetalLotModal } from "./metalModal";
+import { SpotPrices } from "./spot";
 import { ExportModal } from "./exportModal";
 import { ReconcileModal } from "./reconcileModal";
 import { TestBackupModal } from "./testModals";
@@ -42,6 +43,7 @@ interface HabitsApi {
 export default class BrewinLedgerPlugin extends Plugin {
   settings!: LedgerSettings;
   store!: LedgerStore;
+  spot!: SpotPrices;
   private watch = new LockWatch(this);
 
   /**
@@ -77,6 +79,8 @@ export default class BrewinLedgerPlugin extends Plugin {
   async onload(): Promise<void> {
     this.settings = cleanSettings(await this.loadData());
     this.store = new LedgerStore(this.app, () => this.settings);
+    this.spot = new SpotPrices(this.app, () => this.settings, () => this.redraw());
+    this.store.spot = () => (this.spot.on ? this.spot.spot() : {});
     this.store.onLogged = (date) => void this.tickHabit(date);
     this.registerView(LEDGER_VIEW, (leaf: WorkspaceLeaf) => new LedgerView(leaf, this));
     this.addRibbonIcon("wallet", "Ledger", () => void this.openView());
@@ -237,6 +241,10 @@ export default class BrewinLedgerPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
     this.store.notify();
+  }
+  /** Draws the open Ledger views again, for a change that isn't in the notes (prices, settings). */
+  redraw(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(LEDGER_VIEW)) if (leaf.view instanceof LedgerView) leaf.view.redraw();
   }
   async openView(tab?: Tab): Promise<void> {
     const { workspace } = this.app;

@@ -41,6 +41,7 @@ import { inventoryItems, ownedValue } from "./owned";
 import { MonthBudgetModal } from "./monthBudgetModal";
 import { isToSort, placeMove } from "./sealed";
 import { holdingGroups, metalTotals, SORTS, SortKey } from "./metalHoldings";
+import { SPOT_CURRENCY, SpotQuote, ageWords, isCurrent } from "./prices";
 import { MetalLotModal } from "./metalModal";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
@@ -95,6 +96,9 @@ export class LedgerView extends ItemView {
   onResize(): void {
     const w = Math.round(this.contentEl.clientWidth);
     if (w && Math.abs(w - this.width) > 20) this.refresh();
+  }
+  redraw(): void {
+    this.refresh();
   }
   show(tab: Tab): void {
     this.tab = tab;
@@ -633,25 +637,61 @@ export class LedgerView extends ItemView {
   private openProducts = new Set<string>();
   private drawMetals(body: HTMLElement, d: Data): void {
     const today = todayISO();
-    const t = metalTotals(d.lots, d.disposals, today);
+    const now = new Date();
+    const prices = this.plugin.spot;
+    const spot = this.plugin.store.spot();
+    const t = metalTotals(d.lots, d.disposals, today, spot);
     const sort: SortKey = SORTS.find(([k]) => k === this.app.loadLocalStorage(METALS_SORT))?.[0] ?? "product";
-    const groups = holdingGroups(d.lots, d.disposals, today, sort);
+    const groups = holdingGroups(d.lots, d.disposals, today, sort, spot);
+    const held = groups.map((g) => g.metal);
+    // Only here, only for the metals held, and only when the last prices are too old: never on a timer.
+    if (prices.on && this.plugin.store.isOpen) void prices.refresh(held);
+    const cache = prices.cache();
+    const minutes = this.plugin.settings.spotMinutes;
+    const quotes = held.map((m) => cache?.quotes.find((q) => q.metal === m && q.currency === SPOT_CURRENCY)).filter((q): q is SpotQuote => !!q);
+    const stale = quotes.some((q) => !isCurrent(q, cache!.fetchedAt, now, minutes));
+    const signed = (p: number) => `${p < 0 ? "−" : "+"}${this.cur(Math.abs(p))}`;
+    const pct = (p: number | null) => (p === null ? "–" : `${p < 0 ? "−" : "+"}${(Math.abs(p) * 100).toFixed(1)}%`);
 
-    // The four figures. Two need live prices, which aren't set up yet: they say so rather than guess.
+    // The four figures. Without a price for every metal held, melt value and its gain stay empty.
     const band = body.createDiv({ cls: [C("card"), C("metal-band")] });
-    const fig = (label: string, text: string, note: string) => {
+    const fig = (label: string, text: string, note: string, cls = "") => {
       const f = band.createDiv({ cls: C("metal-figure") });
       f.createDiv({ cls: C("muted"), text: label });
-      f.createDiv({ cls: C("hero-figure"), text });
+      f.createDiv({ cls: [C("hero-figure"), ...(cls ? [cls] : [])], text });
       if (note) f.createDiv({ cls: C("muted"), text: note });
     };
+    const why = !prices.on ? "Prices are off" : prices.fetching && !quotes.length ? "Fetching prices…" : t.unpriced.length ? `No price for ${t.unpriced.join(" or ")}` : "";
+    const melt = held.length ? t.melt : null;
     fig("Cost basis", this.cur(t.cost), `${t.items} item${t.items === 1 ? "" : "s"} held, all in`);
-    fig("Melt value", "–", "Needs live prices");
-    fig("Unrealised gain", "–", "Needs live prices");
-    fig("Realised gain", t.sales ? this.cur(t.realised) : "–", t.sales ? `From ${t.sales} sale${t.sales === 1 ? "" : "s"}, ever` : "Nothing sold yet");
-    band.createDiv({ cls: [C("muted"), C("metal-spot")], text: "No live prices yet: figures are what you paid." });
+    fig("Melt value", melt === null ? "–" : this.cur(melt), melt === null ? why : stale ? "At an out-of-date price" : "At today's spot", melt !== null && stale ? C("is-stale") : "");
+    const gain = melt === null ? null : melt - t.cost;
+    fig("Unrealised gain", gain === null ? "–" : signed(gain), gain === null ? why : `${pct(t.cost ? gain / t.cost : null)} on cost${stale ? ", at an out-of-date price" : ""}`, gain === null ? "" : stale ? C("is-stale") : gain < 0 ? "is-over" : C("good"));
+    fig("Realised gain", t.sales ? signed(t.realised) : "–", t.sales ? `From ${t.sales} sale${t.sales === 1 ? "" : "s"}, ever` : "Nothing sold yet");
+
+    // Where the prices came from, and how old they are. An old price is said to be old, never passed off as today's.
+    const line = band.createDiv({ cls: C("metal-spot") });
+    if (!prices.on) line.createDiv({ cls: C("muted"), text: "Prices are off in settings: figures are what you paid." });
+    else if (!held.length) line.createDiv({ cls: C("muted"), text: "Nothing held, so no prices are fetched." });
+    else {
+      if (quotes.length) {
+        line.createDiv({ text: quotes.map((q) => `${q.metal[0].toUpperCase()}${q.metal.slice(1)} ${this.cur(Math.round(q.pricePerOzt))}/ozt`).join(" · ") });
+        const oldest = quotes.reduce((a, q) => (q.asOf < a ? q.asOf : a), quotes[0].asOf);
+        const src = [...new Set(quotes.map((q) => q.source))].join(", ");
+        const fx = quotes.find((q) => q.fx)?.fx;
+        const when = stale ? `Out of date: spot as of ${ageWords(oldest, now)}` : `Spot as of ${new Date(oldest).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (${ageWords(oldest, now)})`;
+        line.createDiv({ cls: stale ? C("is-stale") : C("muted"), text: `${when} · ${src}${fx ? `, converted from ${fx.from} at ${fx.rate}` : ""}` });
+      } else if (!prices.fetching) line.createDiv({ cls: C("muted"), text: "No prices yet." });
+      if (prices.fetching) line.createDiv({ cls: C("muted"), text: "Fetching prices…" });
+      // Said once, here, quietly: the next tap of Refresh tries again.
+      if (cache?.error && !prices.fetching) line.createDiv({ cls: C("muted"), text: `Couldn't refresh ${ageWords(cache.error.at, now)}: ${cache.error.message}` });
+    }
     const chips = band.createDiv({ cls: C("chips") });
     button(chips, "Add a purchase", { icon: "plus", label: "Add a metal purchase", on: () => new MetalLotModal(this.app, this.plugin, null).open() });
+    if (prices.on && held.length) {
+      const r = button(chips, prices.fetching ? "Fetching…" : "Refresh prices", { icon: "refresh-cw", label: "Fetch prices now", on: () => void prices.refresh(held, true) });
+      r.disabled = prices.fetching;
+    }
 
     const card = body.createDiv({ cls: C("card") });
     const head = card.createDiv({ cls: C("card-head") });
@@ -684,30 +724,34 @@ export class LedgerView extends ItemView {
     }
     cols.append(rest);
     const oz = (n: number) => `${n.toFixed(3)} ozt`;
-    const pct = (p: number | null) => (p === null ? "–" : `${(p * 100).toFixed(1)}%`);
     for (const g of groups) {
       const gh = table.createDiv({ cls: [C("day"), C("metal-group")] });
       gh.createSpan({ text: `${g.metal[0].toUpperCase()}${g.metal.slice(1)} · ${oz(g.ozt)}` });
-      gh.createSpan({ cls: C("num"), text: this.cur(g.cost) });
+      gh.createSpan({ cls: C("num"), text: this.cur(g.melt ?? g.cost) });
       for (const l of g.lines) {
         const key = `${l.metal}|${l.product.toLowerCase()}`;
         const open = this.openProducts.has(key);
         const row = table.createDiv({ cls: [C("metal-row"), C("metal-product"), ...(open ? ["is-open"] : [])] });
         // On a phone: the name and cost, and under them the rest in small type. Wide: one column each.
         const meta = createDiv({ cls: C("metal-meta") });
-        const cell = (k: string, text: string, label: string, parent: HTMLElement = meta) => {
-          const c = parent.createDiv({ cls: [C("metal-cell"), C(`metal-at-${k}`)] });
+        const cell = (k: string, text: string, label: string, parent: HTMLElement = meta, phoneHide = false, cls = "") => {
+          const c = parent.createDiv({ cls: [C("metal-cell"), C(`metal-at-${k}`), ...(phoneHide ? [C("metal-wide-only")] : []), ...(cls ? [cls] : [])] });
           if (label) c.createSpan({ cls: C("metal-cell-label"), text: `${label} ` });
           c.createSpan({ text });
         };
         cell("product", `${open ? "▾" : "▸"} ${l.product}`, "", row);
-        cell("cost-top", this.cur(l.cost), "", row);
+        // A phone shows one figure by the name: what it's worth when there's a price, or what it cost.
+        cell("cost-top", this.cur(l.melt ?? l.cost), "", row, false, l.melt !== null && stale ? C("is-stale") : "");
         row.append(meta);
         cell("quantity", `× ${l.quantity}`, "");
         cell("ozt", oz(l.ozt), "");
         cell("perOzt", l.perOzt === null ? "–" : `${this.cur(l.perOzt)}/ozt`, "avg");
-        cell("cost", this.cur(l.cost), "");
-        cell("premium", l.premium === null ? "–" : l.premiumFrom < l.lots.length ? `${pct(l.premium)} (${l.premiumFrom} of ${l.lots.length})` : pct(l.premium), "premium");
+        cell("cost", this.cur(l.cost), "cost", meta, l.melt === null);
+        // At an out-of-date price, its figures are in the same colour as the warning above.
+        cell("melt", l.melt === null ? "–" : this.cur(l.melt), "", meta, true, l.melt !== null && stale ? C("is-stale") : "");
+        cell("gain", l.gain === null ? "–" : `${signed(l.gain)} ${pct(l.gainPct)}`, "gain", meta, l.gain === null, l.gain === null ? "" : stale ? C("is-stale") : l.gain < 0 ? "is-over" : C("good"));
+        const prem = (p: number) => `${(p * 100).toFixed(1)}%`;
+        cell("premium", l.premium === null ? "–" : l.premiumFrom < l.lots.length ? `${prem(l.premium)} (${l.premiumFrom} of ${l.lots.length})` : prem(l.premium), "premium");
         tappable(row, `${l.product}, ${l.quantity} held, ${oz(l.ozt)}, cost ${this.cur(l.cost)}. ${open ? "Hide" : "Show"} its purchases`, () => {
           if (open) this.openProducts.delete(key);
           else this.openProducts.add(key);
@@ -809,6 +853,19 @@ export class LedgerView extends ItemView {
     if (!d.goals.length) goals.createDiv({ cls: C("muted"), text: "Nothing to save for yet. A goal adds up the accounts it's kept in." });
     this.drawGoals(goals, d, 0, true);
   }
+  /** How the Metals account is valued, for its row: at which day's prices, or at cost. */
+  private metalsWords(d: Data): string {
+    const today = todayISO();
+    const held = holdingGroups(d.lots, d.disposals, today).map((g) => g.metal);
+    if (!held.length) return "nothing held";
+    const spot = this.plugin.store.spot();
+    if (held.some((m) => spot[m] === undefined)) return this.plugin.spot.on ? "at cost: no live price yet" : "at cost: prices off";
+    const c = this.plugin.spot.cache();
+    const q = held.map((m) => c?.quotes.find((x) => x.metal === m && x.currency === SPOT_CURRENCY)).filter((x): x is SpotQuote => !!x);
+    const oldest = q.reduce((a, x) => (x.asOf < a ? x.asOf : a), q[0].asOf);
+    const stale = q.some((x) => !isCurrent(x, c!.fetchedAt, new Date(), this.plugin.settings.spotMinutes));
+    return `at spot${stale ? ", out of date" : ""} as of ${ageWords(oldest, new Date())}`;
+  }
   /** How far credit at a service goes, in a few words for its row. */
   private creditWords(a: Account, d: Data, today: string): string {
     const s = creditState(a, d.rows, d.bills, today);
@@ -824,7 +881,7 @@ export class LedgerView extends ItemView {
     const b = whole(a, d.accounts, d.rows, today);
     const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
     const age = last ? daysBetween(last, today) : 0;
-    m.createDiv({ cls: C("muted"), text: [underBank ? a.group : a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
+    m.createDiv({ cls: C("muted"), text: [underBank ? a.group : a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], a.metals ? this.metalsWords(d) : b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
     r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
     tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
     const pots = potsOf(a, d.accounts).filter((x) => !x.closed || balance(x, d.rows, today));

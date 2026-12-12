@@ -9,8 +9,9 @@ import { Goal } from "./goals";
 import { agreedFor } from "./reconcile";
 import { plainMoney } from "./money";
 import type { Payslip } from "./payslip";
-import { Disposal, Lot, MetalProblems, checkDisposal, checkLot, costHeld, disposalsOf, metalProblems } from "./metals";
+import { Disposal, Lot, MetalProblems, checkDisposal, checkLot, disposalsOf, metalProblems } from "./metals";
 import { disposalFm, disposalFrom, disposalName, invoiceNamed, lotFm, lotFrom, lotName } from "./metalRecords";
+import { Spot, heldValue } from "./metalHoldings";
 import { PRESETS_NOTE, Preset, readPresets, withPreset, withoutPreset } from "./metalPresets";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge, payslipFrom } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
@@ -91,6 +92,8 @@ export class LedgerStore {
   private texts = new Map<string, string>();
   private memo: Data | null = null;
   private listeners = new Set<() => void>();
+  /** Spot prices for valuing metal, set by the plugin: none when prices are off. */
+  spot: () => Spot = () => ({});
   private posting = false;
   ready = false;
   mode: Mode = "plain";
@@ -594,7 +597,8 @@ export class LedgerStore {
     problems.push(...d.problems);
     for (const p of metalProblems(lots, disposals)) problems.push({ path: p.path, line: 0, raw: "", why: p.why });
     // A Metals account is worth what its lots cost, less what's been sold: valued, not added up from entries.
-    for (const a of read) if (a.metals) a.held = (on: string) => costHeld(lots, disposals, on);
+    // Read when asked, so new prices count without reading the notes again.
+    for (const a of read) if (a.metals) a.held = (on: string) => heldValue(lots, disposals, on, todayISO(), this.spot());
     const { accounts, why: loose } = joinPots(read);
     for (const l of loose) problems.push({ path: l.account.path, line: 0, raw: "", why: l.why });
     const ix = accountIndex(accounts);

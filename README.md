@@ -33,7 +33,7 @@ It only records. It never moves real money.
 - [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
 - [**Credit at a service**](#credit-at-a-service): money paid in ahead to a VPN or email provider, with a warning before it runs out.
-- [**Precious metals**](#precious-metals): gold and silver you hold, by metal and product, in a Metals tab. Still being built.
+- [**Precious metals**](#precious-metals): gold and silver you hold, by metal and product, valued at live spot prices, in a Metals tab. Still being built.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
 - [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
@@ -273,17 +273,26 @@ of that credit. Each is an account in the group *Credit at a service*.
 
 ### Precious metals
 
-Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*), in the **Metals** tab.
-Still being built: so far the tab shows what you paid; live prices and sales come next.
+Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*), in the **Metals** tab,
+valued at live spot prices. Still being built: recording sales from a window comes next.
 
 <details><summary>More</summary>
 
-- **The Metals tab** appears once you have a purchase. Across the top: the cost of what you hold, all in, and
-  the gain or loss on what you've sold. Melt value and the gain on what you hold wait for live prices. Under
-  it, what you hold by metal, then product: how many, the fine weight, the average cost per troy ounce of pure
-  metal, the cost, and the premium paid over the metal's worth on the day (from the purchases that have the
-  day's spot price, and it says how many). Tap a product for its purchases, and a purchase to change it. Sort
-  by any column; the order is kept on each device. The Metals account on *Worth* links here.
+- **The Metals tab** appears once you have a purchase. Across the top: the cost of what you hold, all in; its
+  melt value at today's spot; the gain or loss on it; and the gain or loss on what you've sold. Under them, the
+  spot prices, how old they are, where they came from and the exchange rate used, with *Refresh prices*. Then
+  what you hold by metal, then product: how many, the fine weight, the average cost per troy ounce of pure
+  metal, the cost, the melt value, the gain or loss, and the premium paid over the metal's worth on the day
+  (from the purchases that have the day's spot price, and it says how many). Tap a product for its purchases,
+  and a purchase to change it. Sort by any column; the order is kept on each device.
+- **Prices** come from gold-api.com (see [Network use](#network-use)), in pounds converted from dollars at the
+  rate it gives, which is shown. The last ones are kept on the device. One older than *Keep a price for* is
+  shown with its age, in a warning colour ("Out of date: spot as of 3 days ago"), never as today's. If a
+  refresh fails, the tab says why, once, and keeps the last price; it doesn't try again by itself until that
+  time has passed. With no price for a metal you hold, there's no melt value rather than a guess. Everything
+  else works with no network at all.
+- **In your net worth** the Metals account is worth its melt value at the last price (its row on *Worth* says
+  how old), or what it cost when there's no price. Past month ends are at cost: there are no past prices.
 - **A lot is never changed by a sale.** Selling writes a sale note against it, and what you hold is worked out
   from both. Changing a lot is for putting a mistake right: with a sale against it, the window says what it
   affects, it can't hold fewer than were sold, and it can't be deleted until the sale is.
@@ -511,7 +520,8 @@ code), and on a computer a test of the latest backup.
 
 **Features**, each with a switch, so anything you don't use can go: goals, needs/wants/kept (with its shares),
 spending pace, running short, looks like a bill, ISA allowance (with its limits), deposit protection (with its
-limit), receipts, payslips, and What you own (off at first). Off only hides it: the notes stay as they are.
+limit), receipts, payslips, metal prices (where from, or off, and how long a price is kept), and What you own
+(off at first). Off only hides it: the notes stay as they are.
 
 ---
 
@@ -566,7 +576,12 @@ latest backup · Lock the Ledger · Undo the last change
 
 ### Network use
 
-None.
+Only for metal prices, and only from [gold-api.com](https://gold-api.com) (free, no key, no account). It's asked
+when you open the Metals tab and the last prices are older than *Keep a price for* (15 minutes at first), or when
+you tap *Refresh prices*: never when Obsidian starts, never in the background, one request per metal you hold, a
+little over a second apart. Each request names a metal and a currency (`/price/XAU/GBP`) and nothing else; nothing
+about what you hold or paid is sent. Turn it off under *Metal prices* in the settings, and metal is valued at
+cost. Nothing else in the Ledger uses the network.
 
 ### Vault access
 

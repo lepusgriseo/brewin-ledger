@@ -59,5 +59,5 @@ test("the totals: cost of what's held, and gains on what was sold", () => {
   // Coin: 200000 − 160000; bar: 80000 − 90000.
   assert.equal(t.realised, 40000 - 10000);
   assert.equal(t.sales, 2);
-  assert.deepEqual(metalTotals([], []), { cost: 0, items: 0, realised: 0, sales: 0 });
+  assert.deepEqual(metalTotals([], []), { cost: 0, items: 0, realised: 0, sales: 0, melt: 0, unpriced: [] });
 });
