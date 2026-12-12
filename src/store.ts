@@ -9,6 +9,8 @@ import { Goal } from "./goals";
 import { agreedFor } from "./reconcile";
 import { plainMoney } from "./money";
 import type { Payslip } from "./payslip";
+import { Disposal, Lot, MetalProblems, checkDisposal, checkLot, costHeld, disposalsOf, metalProblems } from "./metals";
+import { disposalFm, disposalFrom, disposalName, lotFm, lotFrom, lotName } from "./metalRecords";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge, payslipFrom } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
@@ -40,6 +42,10 @@ export interface Data {
   bills: Bill[];
   goals: Goal[];
   payslips: Payslip[];
+  /** Precious metals bought: one purchase of one product each, never changed by a sale. */
+  lots: Lot[];
+  /** Sales of metal, one for each lot a sale drew from. */
+  disposals: Disposal[];
   cats: Category[];
   /** Budgets from before a change, and for one month only. */
   other: OtherBudget[];
@@ -71,8 +77,8 @@ export interface Data {
  */
 export type Mode = "plain" | "locked" | "open" | "nokey";
 
-const SUB = { months: "Transactions", accounts: "Accounts", bills: "Bills", goals: "Goals", payslips: "Payslips" } as const;
-export type NoteKind = "accounts" | "bills" | "goals" | "payslips";
+const SUB = { months: "Transactions", accounts: "Accounts", bills: "Bills", goals: "Goals", payslips: "Payslips", lots: "Metals/Lots", sales: "Metals/Sales" } as const;
+export type NoteKind = "accounts" | "bills" | "goals" | "payslips" | "lots" | "sales";
 
 /** Characters a file name can't have on any platform Obsidian runs on, and the arrow transfers use. */
 export const safeName = (s: string): string => s.replace(/[\\/:*?"<>|#^[\]→]/g, " ").replace(/->/g, " ").replace(/\s+/g, " ").trim();
@@ -520,6 +526,8 @@ export class LedgerStore {
     const bills: Bill[] = [];
     const goals: Goal[] = [];
     const payslips: Payslip[] = [];
+    const lots: Lot[] = [];
+    const disposals: Disposal[] = [];
     const problems: Problem[] = [];
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
@@ -564,6 +572,14 @@ export class LedgerStore {
         const r = payslipFrom(path, this.fm(text));
         if (r.slip) payslips.push(r.slip);
         note(r.why);
+      } else if (rel.startsWith(`${SUB.lots}/`)) {
+        const r = lotFrom(path, this.fm(text));
+        if (r.lot) lots.push(r.lot);
+        note(r.why);
+      } else if (rel.startsWith(`${SUB.sales}/`)) {
+        const r = disposalFrom(path, this.fm(text));
+        if (r.disposal) disposals.push(r.disposal);
+        note(r.why);
       }
     }
     for (const [path, why] of this.bare) problems.push({ path, line: 0, raw: "", why: `this isn't encrypted yet. ${why}` });
@@ -571,6 +587,9 @@ export class LedgerStore {
     const d = dedupe(rows);
     rows = d.rows;
     problems.push(...d.problems);
+    for (const p of metalProblems(lots, disposals)) problems.push({ path: p.path, line: 0, raw: "", why: p.why });
+    // A Metals account is worth what its lots cost, less what's been sold: valued, not added up from entries.
+    for (const a of read) if (a.metals) a.held = (on: string) => costHeld(lots, disposals, on);
     const { accounts, why: loose } = joinPots(read);
     for (const l of loose) problems.push({ path: l.account.path, line: 0, raw: "", why: l.why });
     const ix = accountIndex(accounts);
@@ -580,7 +599,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, lots, disposals, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -859,7 +878,9 @@ export class LedgerStore {
     this.texts.delete(path);
     this.wrote(turn, target, { before: text, after: (await this.files.read(target)) ?? text }, label, path);
     // Obsidian changes the links in plain notes itself; it can't see the ones in encrypted notes.
-    if (isAccount && this.mode === "open") {
+    // A lot's sales link to it by name, for reading; their links follow it in plain notes as well.
+    const isLot = path.startsWith(`${this.folder}/${SUB.lots}/`);
+    if ((isAccount && this.mode === "open") || isLot) {
       const links = (t: string) => t.replace(/\[\[([^\]|#]+)([^\]]*)\]\]/g, (all, to: string, rest: string) => (same(to.split("/").pop()!, old) ? `[[${clean}${rest}]]` : all));
       for (const [p, t] of [...this.texts]) if (links(t) !== t) await this.edit(p, label, links);
     }
@@ -886,6 +907,82 @@ export class LedgerStore {
     this.wrote(turn, path, { before, after: null }, before === null ? null : label);
     this.notify();
   }
+  // ── Precious metals ───────────────────────────────────────────────────────
+
+  /** A name not taken in a folder: the name itself, or with (2), (3) and so on after it. */
+  private async freeName(kind: NoteKind, name: string): Promise<string> {
+    const base = safeName(name);
+    for (let n = 1; ; n++) {
+      const pick = n === 1 ? base : `${base} (${n})`;
+      const path = normalizePath(`${this.folder}/${SUB[kind]}/${pick}.md`);
+      if (![...this.texts.keys()].some((p) => same(p, path)) && !(await this.files.exists(path))) return pick;
+    }
+  }
+  /** Adds a lot. Nothing is corrected: anything that doesn't add up is refused, field by field. */
+  async addLot(lot: Omit<Lot, "path" | "id"> & { id?: string }, today = todayISO()): Promise<Lot> {
+    const full: Omit<Lot, "path"> = { ...lot, id: lot.id || newId() };
+    const p = checkLot(full, today);
+    if (Object.keys(p).length) throw new MetalProblems(p);
+    if (this.data().lots.some((l) => l.id === full.id)) throw new Error(`There's already a lot with the id ${full.id}.`);
+    const path = await this.createNote("lots", await this.freeName("lots", lotName(full)), lotFm(full));
+    return { ...full, path };
+  }
+  /**
+   * Changes a lot. A lot is the record of a purchase, so this is for putting a mistake right. With sales
+   * against it, it can't hold fewer items than were sold, or be bought after the first of them.
+   */
+  async updateLot(lot: Lot, next: Omit<Lot, "path" | "id">, today = todayISO()): Promise<Lot> {
+    const full: Omit<Lot, "path"> = { ...next, id: lot.id };
+    const p = checkLot(full, today);
+    const sales = disposalsOf(lot, this.data().disposals);
+    const sold = sales.reduce((s, d) => s + d.quantity, 0);
+    if (!p.quantity && full.quantity < sold) p.quantity = `${sold} of these have been sold already.`;
+    const first = sales.map((d) => d.date).sort()[0];
+    if (!p.date && first && full.date > first) p.date = `It was sold from on ${first}, before that.`;
+    if (Object.keys(p).length) throw new MetalProblems(p);
+    let path = lot.path;
+    if (lotName(full) !== lotName(lot)) path = await this.renameNote(path, await this.freeName("lots", lotName(full)));
+    await this.updateNote(path, lotFm(full), `change ${full.product}`);
+    return { ...full, path };
+  }
+  /** Deletes a lot, unless a sale draws from it: those go first, so no sale is left without its lot. */
+  async deleteLot(lot: Lot): Promise<void> {
+    const sales = disposalsOf(lot, this.data().disposals);
+    if (sales.length) throw new Error(`${sales.length} sale${sales.length === 1 ? " draws" : "s draw"} from this lot. Delete ${sales.length === 1 ? "it" : "them"} first.`);
+    await this.trashNote(lot.path, `delete ${lot.product}`);
+  }
+  /**
+   * Records a sale: one note for each lot it draws from, sharing one sale id and saved as one step to
+   * undo. Every part is checked before anything is written, so a sale is saved whole or not at all.
+   */
+  async addSale(sale: { date: string; buyer: string; notes: string }, parts: { lotId: string; quantity: number; proceedsTotal: number; fees: number }[], today = todayISO()): Promise<Disposal[]> {
+    if (!parts.length) throw new Error("A sale needs at least one lot to draw from.");
+    const d = this.data();
+    const saleId = newId();
+    const made: Omit<Disposal, "path">[] = [];
+    for (const [i, part] of parts.entries()) {
+      const next: Omit<Disposal, "path"> = { id: `${saleId}-${i + 1}`, sale: saleId, date: sale.date, buyer: sale.buyer, notes: sale.notes, ...part };
+      const lot = d.lots.find((l) => l.id === part.lotId);
+      // Parts already in this sale count against the lot too.
+      const p = checkDisposal(next, lot, [...d.disposals, ...made.map((m) => ({ ...m, path: "" }))], today);
+      if (Object.keys(p).length) throw new MetalProblems(Object.fromEntries(Object.entries(p).map(([k, v]) => [`${i}.${k}`, `${lot?.product ?? "Lot"}: ${v}`])));
+      made.push(next);
+    }
+    const out: Disposal[] = [];
+    for (const m of made) {
+      const lot = d.lots.find((l) => l.id === m.lotId)!;
+      const lotNote = lot.path.split("/").pop()!.replace(/\.md$/, "");
+      out.push({ ...m, path: await this.createNote("sales", await this.freeName("sales", disposalName(m, lot)), disposalFm(m, lotNote)) });
+    }
+    return out;
+  }
+  /** Deletes every part of a sale, as one step to undo. */
+  async deleteSale(saleId: string): Promise<void> {
+    const parts = this.data().disposals.filter((x) => x.sale === saleId);
+    if (!parts.length) throw new Error("That sale isn't there.");
+    for (const x of parts) await this.trashNote(x.path, "delete a sale");
+  }
+
   /** Changes a line that couldn't be read, or takes it out; or a whole note's text, when it isn't one line. */
   async fix(path: string, at: { line: number; raw: string } | null, next: string | null): Promise<void> {
     await this.edit(path, "fix a note", (t) => (at ? replaceLine(t, at, next) : (next ?? t)));

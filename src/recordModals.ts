@@ -112,7 +112,9 @@ export class AccountModal extends LedgerModal {
       m.open();
     };
 
-    if (a && ready && now !== null) {
+    // A Metals account's worth comes from its lots, so there's nothing to type or check here.
+    if (a && ready && now !== null && a.metals) el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
+    if (a && ready && now !== null && !a.metals) {
       el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
       const box = el.createDiv({ cls: C("card") });
       const sign = isDebt(a.group) ? -1 : 1;
@@ -255,6 +257,7 @@ export class AccountModal extends LedgerModal {
       // Credit at a service: from entries, no interest, no banking licence.
       if (credit) for (const i of [typed, rate, licence]) i.parentElement!.addClass("is-hidden");
       if (credit) typed.value = "entries";
+      if (a?.metals) for (const i of [typed, rate, opening, openingDate, units, paidIn, licence]) i.parentElement!.addClass("is-hidden");
     };
     group.addEventListener("change", () => {
       if (!a) spendable.checked = ["Current", "Credit card"].includes(group.value);
@@ -286,6 +289,7 @@ export class AccountModal extends LedgerModal {
             paidIn: isTyped && paidIn.value.trim() ? toPence(paidIn.value) : null,
             payment: isLoan(group.value) && pay.value.trim() ? Math.abs(toPence(pay.value) ?? 0) || null : null,
             rates: a ? withRate(a, Number(rate.value.replace("%", "")) || 0, today) : [],
+            ...(a?.metals ? { metals: true } : {}),
           };
           if (isCard(group.value)) {
             const day = (i: HTMLInputElement) => (i.value.trim() ? Number(i.value.trim()) : null);

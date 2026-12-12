@@ -58,6 +58,13 @@ export interface Account {
   isa?: IsaKind | null;
   /** The banking licence it's under, when the brand shares one with another bank. */
   licence?: string | null;
+  /** Precious metals: valued from the lots it holds, not from its entries (`balance: metals`). */
+  metals?: boolean;
+  /**
+   * What it holds on a day, worked out elsewhere (a Metals account, from its lots). Its entries, such as
+   * the move that paid for a lot, are left out: the lot is the record, so counting both would be twice.
+   */
+  held?: ((on: string) => number | null) | null;
 }
 
 export const JOINT = "Joint";
@@ -76,10 +83,11 @@ export const accountIndex = (list: Account[]): Accounts => new Map(list.map((a) 
 export const findAccount = (ix: Accounts, name: string | null): Account | null => (name ? (ix.get(name.trim().toLowerCase()) ?? null) : null);
 
 /** Whether an account has what it needs to show a balance. */
-export const isSetUp = (a: Account): boolean => (a.typed ? a.values.length > 0 : a.opening !== null && a.openingDate !== null);
+export const isSetUp = (a: Account): boolean => (a.held ? true : a.typed ? a.values.length > 0 : a.opening !== null && a.openingDate !== null);
 
 /** An account's balance at the end of a day; null before it was set up. */
 export function balance(a: Account, rows: Row[], on: string): number | null {
+  if (a.held) return a.held(on);
   if (a.typed) {
     const v = [...a.values].reverse().find((x) => x.date <= on);
     // Like an opening balance: what it held before that day's entries. `startOf` sees to that.
@@ -177,7 +185,7 @@ export function whole(a: Account, list: Iterable<Account>, rows: Row[], on: stri
   return own === null ? null : own + inPots(a, list, rows, on);
 }
 /** Whether an account can be split into pots. */
-export const canSplit = (a: Account): boolean => !a.closed && !a.potOf && a.group !== "Credit card" && a.group !== CREDIT;
+export const canSplit = (a: Account): boolean => !a.closed && !a.potOf && a.group !== "Credit card" && a.group !== CREDIT && !a.metals;
 
 /** Your accounts added up; the joint account and other people's money aren't in it. */
 export function netWorth(list: Account[], rows: Row[], on: string): number | null {
@@ -197,7 +205,8 @@ export interface WorthPoint {
 }
 /** Net worth at each month end since the first account was set up, then today. */
 export function worthOverTime(list: Account[], rows: Row[], today: string, max = 24): WorthPoint[] {
-  const starts = list.filter((a) => a.owner === "me" && isSetUp(a)).map((a) => (a.typed ? a.values[0].date : a.openingDate!));
+  // A Metals account holds lots from before the Ledger began; it doesn't move where the chart starts.
+  const starts = list.filter((a) => a.owner === "me" && isSetUp(a) && !a.held).map((a) => (a.typed ? a.values[0].date : a.openingDate!));
   if (!starts.length) return [];
   const now = monthOf(today);
   const first = monthOf(starts.sort()[0]);
