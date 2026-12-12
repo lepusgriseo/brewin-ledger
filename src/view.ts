@@ -40,13 +40,17 @@ import { perLicence } from "./protection";
 import { inventoryItems, ownedValue } from "./owned";
 import { MonthBudgetModal } from "./monthBudgetModal";
 import { isToSort, placeMove } from "./sealed";
+import { holdingGroups, metalTotals, SORTS, SortKey } from "./metalHoldings";
+import { MetalLotModal } from "./metalModal";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
 /** Per device: how Worth puts accounts together, "bank" (the default) or "kind". */
 const ACCOUNTS_BY = "brewin-ledger-accounts-by";
-export type Tab = "month" | "bills" | "worth" | "ahead";
-export const TABS: [Tab, string][] = [["month", "Month"], ["bills", "Bills"], ["worth", "Worth"], ["ahead", "Ahead"]];
+export type Tab = "month" | "bills" | "worth" | "ahead" | "metals";
+export const TABS: [Tab, string][] = [["month", "Month"], ["bills", "Bills"], ["worth", "Worth"], ["ahead", "Ahead"], ["metals", "Metals"]];
+/** How the Metals tab sorts its products, on this device. */
+const METALS_SORT = "brewin-ledger-metals-sort";
 
 export class LedgerView extends ItemView {
   private tab: Tab = "month";
@@ -128,20 +132,25 @@ export class LedgerView extends ItemView {
     }
     if (!store.started) return this.drawStart(root);
 
+    const d = store.data();
+    // The Metals tab only for someone who holds metal: one tab fewer for everyone else.
+    const metals = d.lots.length > 0 || d.accounts.some((a) => a.metals);
+    if (this.tab === "metals" && !metals) this.tab = "worth";
     const tabs = root.createDiv({ cls: C("tabs") });
     tabs.setAttr("role", "tablist");
     for (const [t, label] of TABS) {
+      if (t === "metals" && !metals) continue;
       const b = tabs.createEl("button", { cls: [C("tab"), ...(this.tab === t ? ["is-active"] : [])], text: label });
       b.setAttr("role", "tab");
       b.setAttr("aria-selected", this.tab === t ? "true" : "false");
       b.addEventListener("click", () => this.show(t));
     }
     const body = root.createDiv({ cls: C("body") });
-    const d = store.data();
     this.drawAttention(body, d);
     if (this.tab === "month") this.drawMonth(body, d);
     else if (this.tab === "bills") this.drawBills(body, d);
     else if (this.tab === "worth") this.drawWorth(body, d);
+    else if (this.tab === "metals") this.drawMetals(body, d);
     else this.drawAhead(body, d);
     root.scrollTop = scroll;
   }
@@ -619,6 +628,106 @@ export class LedgerView extends ItemView {
   }
 
   // ── Worth ─────────────────────────────────────────────────────────────────
+
+  /** Products whose lots are shown, by metal and name; kept while the view redraws. */
+  private openProducts = new Set<string>();
+  private drawMetals(body: HTMLElement, d: Data): void {
+    const today = todayISO();
+    const t = metalTotals(d.lots, d.disposals, today);
+    const sort: SortKey = SORTS.find(([k]) => k === this.app.loadLocalStorage(METALS_SORT))?.[0] ?? "product";
+    const groups = holdingGroups(d.lots, d.disposals, today, sort);
+
+    // The four figures. Two need live prices, which aren't set up yet: they say so rather than guess.
+    const band = body.createDiv({ cls: [C("card"), C("metal-band")] });
+    const fig = (label: string, text: string, note: string) => {
+      const f = band.createDiv({ cls: C("metal-figure") });
+      f.createDiv({ cls: C("muted"), text: label });
+      f.createDiv({ cls: C("hero-figure"), text });
+      if (note) f.createDiv({ cls: C("muted"), text: note });
+    };
+    fig("Cost basis", this.cur(t.cost), `${t.items} item${t.items === 1 ? "" : "s"} held, all in`);
+    fig("Melt value", "–", "Needs live prices");
+    fig("Unrealised gain", "–", "Needs live prices");
+    fig("Realised gain", t.sales ? this.cur(t.realised) : "–", t.sales ? `From ${t.sales} sale${t.sales === 1 ? "" : "s"}, ever` : "Nothing sold yet");
+    band.createDiv({ cls: [C("muted"), C("metal-spot")], text: "No live prices yet: figures are what you paid." });
+    const chips = band.createDiv({ cls: C("chips") });
+    button(chips, "Add a purchase", { icon: "plus", label: "Add a metal purchase", on: () => new MetalLotModal(this.app, this.plugin, null).open() });
+
+    const card = body.createDiv({ cls: C("card") });
+    const head = card.createDiv({ cls: C("card-head") });
+    head.createDiv({ cls: C("card-title"), text: "Holdings" });
+    const pick = head.createEl("select", { cls: ["dropdown", C("metal-sort")], attr: { "aria-label": "Sort products by" } });
+    for (const [k, label] of SORTS) pick.createEl("option", { value: k, text: `Sort: ${label}` });
+    pick.value = sort;
+    pick.addEventListener("change", () => {
+      this.app.saveLocalStorage(METALS_SORT, pick.value === "product" ? null : pick.value);
+      this.render();
+    });
+    if (!groups.length) {
+      card.createDiv({ cls: C("muted"), text: d.lots.length ? "Nothing held: everything bought has been sold." : "No metal yet. Add a purchase from its invoice." });
+      return;
+    }
+    const table = card.createDiv({ cls: C("metal-table") });
+    // Column heads on a wide screen, each one sorts; on a phone the list above does that.
+    const cols = table.createDiv({ cls: [C("metal-row"), C("metal-cols")] });
+    // Laid out like a product row (name, then the other five together), so the heads sit over their figures.
+    const rest = createDiv({ cls: C("metal-cols-rest") });
+    for (const [k, label] of SORTS) {
+      const h = (k === "product" ? cols : rest).createEl("button", { cls: [C("metal-col"), C(`metal-at-${k}`), ...(k === sort ? ["is-active"] : [])], text: label });
+      h.type = "button";
+      h.setAttr("aria-label", `Sort by ${label}`);
+      h.setAttr("aria-pressed", k === sort ? "true" : "false");
+      h.addEventListener("click", () => {
+        this.app.saveLocalStorage(METALS_SORT, k === "product" ? null : k);
+        this.render();
+      });
+    }
+    cols.append(rest);
+    const oz = (n: number) => `${n.toFixed(3)} ozt`;
+    const pct = (p: number | null) => (p === null ? "–" : `${(p * 100).toFixed(1)}%`);
+    for (const g of groups) {
+      const gh = table.createDiv({ cls: [C("day"), C("metal-group")] });
+      gh.createSpan({ text: `${g.metal[0].toUpperCase()}${g.metal.slice(1)} · ${oz(g.ozt)}` });
+      gh.createSpan({ cls: C("num"), text: this.cur(g.cost) });
+      for (const l of g.lines) {
+        const key = `${l.metal}|${l.product.toLowerCase()}`;
+        const open = this.openProducts.has(key);
+        const row = table.createDiv({ cls: [C("metal-row"), C("metal-product"), ...(open ? ["is-open"] : [])] });
+        // On a phone: the name and cost, and under them the rest in small type. Wide: one column each.
+        const meta = createDiv({ cls: C("metal-meta") });
+        const cell = (k: string, text: string, label: string, parent: HTMLElement = meta) => {
+          const c = parent.createDiv({ cls: [C("metal-cell"), C(`metal-at-${k}`)] });
+          if (label) c.createSpan({ cls: C("metal-cell-label"), text: `${label} ` });
+          c.createSpan({ text });
+        };
+        cell("product", `${open ? "▾" : "▸"} ${l.product}`, "", row);
+        cell("cost-top", this.cur(l.cost), "", row);
+        row.append(meta);
+        cell("quantity", `× ${l.quantity}`, "");
+        cell("ozt", oz(l.ozt), "");
+        cell("perOzt", l.perOzt === null ? "–" : `${this.cur(l.perOzt)}/ozt`, "avg");
+        cell("cost", this.cur(l.cost), "");
+        cell("premium", l.premium === null ? "–" : l.premiumFrom < l.lots.length ? `${pct(l.premium)} (${l.premiumFrom} of ${l.lots.length})` : pct(l.premium), "premium");
+        tappable(row, `${l.product}, ${l.quantity} held, ${oz(l.ozt)}, cost ${this.cur(l.cost)}. ${open ? "Hide" : "Show"} its purchases`, () => {
+          if (open) this.openProducts.delete(key);
+          else this.openProducts.add(key);
+          this.render();
+        });
+        row.setAttr("aria-expanded", open ? "true" : "false");
+        if (!open) continue;
+        const lots = table.createDiv({ cls: C("metal-lots") });
+        for (const h of l.lots) {
+          const x = h.lot;
+          const r = lots.createDiv({ cls: C("entry") });
+          const m = r.createDiv({ cls: C("grow") });
+          m.createDiv({ cls: C("entry-what"), text: `${niceDate(x.date, today)}${x.quantity > 1 || h.left !== x.quantity ? ` · ${h.left === x.quantity ? `× ${x.quantity}` : `${h.left} of ${x.quantity} left`}` : ""}` });
+          m.createDiv({ cls: C("muted"), text: [x.dealer || "No dealer", x.orderRef ? `order ${x.orderRef}` : "", x.storage, x.cgtExempt ? "CGT exempt" : "CGT applies", x.cgtGuessed ? "a guess" : "", x.invoices.length ? "invoice" : ""].filter(Boolean).join(" · ") });
+          r.createDiv({ cls: C("num"), text: this.cur(h.cost) });
+          tappable(r, `${x.product} bought ${niceDate(x.date, today)}, ${this.cur(h.cost)}. Change it`, () => new MetalLotModal(this.app, this.plugin, x).open());
+        }
+      }
+    }
+  }
 
   private drawWorth(body: HTMLElement, d: Data): void {
     const today = todayISO();

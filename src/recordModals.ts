@@ -113,7 +113,11 @@ export class AccountModal extends LedgerModal {
     };
 
     // A Metals account's worth comes from its lots, so there's nothing to type or check here.
-    if (a && ready && now !== null && a.metals) el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
+    if (a && ready && now !== null && a.metals) {
+      el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
+      el.createDiv({ cls: C("muted"), text: "What the metal you hold cost. Each purchase is its own note; the Metals tab lists them." });
+      button(el.createDiv({ cls: C("chips") }), "Open the Metals tab", { icon: "coins", on: () => (this.close(), void this.plugin.openView("metals")) });
+    }
     if (a && ready && now !== null && !a.metals) {
       el.createDiv({ cls: C("hero-figure"), text: money(now, settings.currency) });
       const box = el.createDiv({ cls: C("card") });

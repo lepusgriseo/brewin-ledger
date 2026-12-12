@@ -89,8 +89,8 @@ export const lotFm = (l: Omit<Lot, "path">): FM => ({
   payment: l.payment,
 });
 
-/** What a lot's invoice files are named after: "2023-06-26 Gold Britannia 1oz invoice 1600.00.pdf". */
-export const invoiceNamed = (l: Pick<Lot, "date" | "product" | "pricePaidTotal">): { date: string; what: string; amount: number } => ({ date: l.date, what: `${l.product} invoice`, amount: l.pricePaidTotal });
+/** What a lot's invoice files are named after: "2023-06-26 Gold Britannia 1oz invoice 1600.00.pdf". A long name is cut first, so "invoice" stays. */
+export const invoiceNamed = (l: Pick<Lot, "date" | "product" | "pricePaidTotal">): { date: string; what: string; amount: number } => ({ date: l.date, what: `${Array.from(l.product).slice(0, 50).join("").trim()} invoice`, amount: l.pricePaidTotal });
 
 /** A lot's note name: the date and product, which is how it's found by eye. */
 export const lotName = (l: Pick<Lot, "date" | "product">): string => `${l.date} ${l.product}`;

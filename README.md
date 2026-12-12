@@ -33,7 +33,7 @@ It only records. It never moves real money.
 - [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
 - [**Credit at a service**](#credit-at-a-service): money paid in ahead to a VPN or email provider, with a warning before it runs out.
-- [**Precious metals**](#precious-metals): gold and silver bought, one note per purchase, counted in your worth. Still being built.
+- [**Precious metals**](#precious-metals): gold and silver you hold, by metal and product, in a Metals tab. Still being built.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
 - [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
@@ -273,12 +273,17 @@ of that credit. Each is an account in the group *Credit at a service*.
 
 ### Precious metals
 
-Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*). Still being built: so
-far there's the purchase window, opened by the commands *Add a metal purchase* and *Change a metal purchase*.
-The Metals tab, live prices and sales come next.
+Gold, silver, platinum and palladium you hold yourself, one note per purchase (a *lot*), in the **Metals** tab.
+Still being built: so far the tab shows what you paid; live prices and sales come next.
 
 <details><summary>More</summary>
 
+- **The Metals tab** appears once you have a purchase. Across the top: the cost of what you hold, all in, and
+  the gain or loss on what you've sold. Melt value and the gain on what you hold wait for live prices. Under
+  it, what you hold by metal, then product: how many, the fine weight, the average cost per troy ounce of pure
+  metal, the cost, and the premium paid over the metal's worth on the day (from the purchases that have the
+  day's spot price, and it says how many). Tap a product for its purchases, and a purchase to change it. Sort
+  by any column; the order is kept on each device. The Metals account on *Worth* links here.
 - **A lot is never changed by a sale.** Selling writes a sale note against it, and what you hold is worked out
   from both. Changing a lot is for putting a mistake right: with a sale against it, the window says what it
   affects, it can't hold fewer than were sold, and it can't be deleted until the sale is.
