@@ -111,3 +111,13 @@ export function yDomainFor(values: number[], includeZero = true): [number, numbe
 function round(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+/** A step line: level until the next point, then straight up or down (a total that changes on a day). */
+export function stepPath(pixelPts: Pt[]): string {
+  if (!pixelPts.length) return "";
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return pixelPts.map((p, i) => (i === 0 ? `M${r(p.x)},${r(p.y)}` : `H${r(p.x)}V${r(p.y)}`)).join("");
+}
+
+/** Whole days since 1970 for an ISO date: an x position that keeps real gaps between dates. */
+export const dayNumber = (iso: string): number => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000);

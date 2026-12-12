@@ -284,7 +284,16 @@ valued at live spot prices, with sales and the gain or loss on each.
   what you hold by metal, then product: how many, the fine weight, the average cost per troy ounce of pure
   metal, the cost, the melt value, the gain or loss, and the premium paid over the metal's worth on the day
   (from the purchases that have the day's spot price, and it says how many). Tap a product for its purchases,
-  and a purchase to change it. Sort by any column; the order is kept on each device.
+  and a purchase to change it. Sort by any column; the order is kept on each device. Filter by metal, form,
+  where it's kept and CGT status (each only when there's a choice to make); filters last while the Ledger is
+  open, and the figures across the top stay those for everything.
+- **Breakdown:** what's held by metal as one bar, each metal always in its own colour and named with its value
+  and share (at melt value when every metal has a price, otherwise all at cost); and cost basis over time,
+  stepping up at each purchase and down at each sale, with today's melt value as a ring at the end. There's
+  no value line: past prices aren't free from the price source, and it says so rather than drawing a guess.
+- **Where it's kept:** each place with how many items, the melt value (and cost) and how many are CGT exempt,
+  and the total: the view for checking insurance cover. Melt value is the metal alone; replacing coins costs more.
+- **Recent activity:** the last 10 purchases and sales, newest first. Tap one to open it.
 - **Prices** come from gold-api.com (see [Network use](#network-use)), in pounds converted from dollars at the
   rate it gives, which is shown. The last ones are kept on the device. One older than *Keep a price for* is
   shown with its age, in a warning colour ("Out of date: spot as of 3 days ago"), never as today's. If a

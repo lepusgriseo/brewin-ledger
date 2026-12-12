@@ -12,7 +12,7 @@ import { Row, mainOf, same, subOf } from "./table";
 import { Data } from "./store";
 import { money, pounds } from "./money";
 import { addDays, addMonths, dayLabel, daysBetween, isMonth, monthEnd, monthName, monthOf, monthShort, niceDate, todayISO, weekStart } from "./dates";
-import { lineChart } from "./charts";
+import { lineChart, stackBar, stepChart } from "./charts";
 import { C, button, chip, iconButton, meter, potLabel, segments, tappable } from "./ui";
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
@@ -40,11 +40,13 @@ import { perLicence } from "./protection";
 import { inventoryItems, ownedValue } from "./owned";
 import { MonthBudgetModal } from "./monthBudgetModal";
 import { isToSort, placeMove } from "./sealed";
-import { holdingGroups, metalTotals, SORTS, SortKey } from "./metalHoldings";
+import { holdingGroups, metalTotals, SORTS, SortKey, Spot } from "./metalHoldings";
+import { Form, Metal } from "./metals";
 import { SPOT_CURRENCY, SpotQuote, ageWords, isCurrent } from "./prices";
 import { MetalLotModal } from "./metalModal";
 import { SaleModal } from "./metalSaleModal";
 import { salesOf, taxYearGains } from "./metalSales";
+import { CgtFilter, LotFilter, NO_FILTER, NO_PLACE, allocation, costSteps, filterChoices, isFiltered, matchesFilter, recentActivity, storageSummary, validFilter } from "./metalBreakdown";
 import { AccountModal, BillModal, BudgetModal, GoalModal, PlannedModal, PotModal, SetupModal } from "./recordModals";
 
 export const LEDGER_VIEW = "brewin-ledger-view";
@@ -637,6 +639,8 @@ export class LedgerView extends ItemView {
 
   /** Products whose lots are shown, by metal and name; kept while the view redraws. */
   private openProducts = new Set<string>();
+  /** The holdings filters: for this view while it's open, so a forgotten filter can't hide metal next week. */
+  private metalFilter: LotFilter = NO_FILTER;
   private drawMetals(body: HTMLElement, d: Data): void {
     const today = todayISO();
     const now = new Date();
@@ -708,8 +712,37 @@ export class LedgerView extends ItemView {
     });
     if (!groups.length) {
       card.createDiv({ cls: C("muted"), text: d.lots.length ? "Nothing held: everything bought has been sold." : "No metal yet. Add a purchase from its invoice." });
+      if (d.lots.length) this.drawMetalExtras(body, d, spot, today);
       this.drawSales(body, d);
       return;
+    }
+    // Filters, each only when there's more than one thing to choose between.
+    const choices = filterChoices(d.lots, d.disposals);
+    const f = (this.metalFilter = validFilter(this.metalFilter, choices));
+    const shown = isFiltered(f) ? holdingGroups(d.lots.filter((l) => matchesFilter(l, f)), d.disposals, today, sort, spot) : groups;
+    const filters = card.createDiv({ cls: C("metal-filters") });
+    const filter = (label: string, all: string, options: [string, string][], value: string, set: (v: string) => void) => {
+      if (options.length < 2) return;
+      const s = filters.createEl("select", { cls: ["dropdown", ...(value ? [C("is-filtered")] : [])], attr: { "aria-label": label } });
+      for (const [v, text] of [["", all], ...options]) s.createEl("option", { value: v, text });
+      s.value = value;
+      s.addEventListener("change", () => {
+        set(s.value);
+        this.render();
+      });
+    };
+    const cap = (x: string) => `${x[0].toUpperCase()}${x.slice(1)}`;
+    filter("Filter by metal", "All metals", choices.metal.map((m) => [m, cap(m)]), f.metal, (v) => (this.metalFilter = { ...f, metal: v as Metal | "" }));
+    filter("Filter by form", "All forms", choices.form.map((x) => [x, x === "jewellery" ? "Jewellery" : `${cap(x)}s`]), f.form, (v) => (this.metalFilter = { ...f, form: v as Form | "" }));
+    filter("Filter by where it's kept", "Kept anywhere", [...choices.storage.map((x): [string, string] => [x, x]), ...(choices.noPlace ? [[NO_PLACE, "No place set"] as [string, string]] : [])], f.storage, (v) => (this.metalFilter = { ...f, storage: v }));
+    filter("Filter by Capital Gains Tax", "Any CGT status", choices.cgt.map((c) => [c, c === "exempt" ? "CGT exempt" : "CGT applies"]), f.cgt, (v) => (this.metalFilter = { ...f, cgt: v as CgtFilter }));
+    if (!filters.childElementCount) filters.remove();
+    if (isFiltered(f)) {
+      const n = shown.reduce((s, g) => s + g.lines.length, 0);
+      const all = groups.reduce((s, g) => s + g.lines.length, 0);
+      const note = card.createDiv({ cls: [C("muted"), C("metal-filter-note")] });
+      note.createSpan({ text: `Showing ${n} of ${all} products. The figures above are for everything. ` });
+      button(note, "Clear filters", { icon: "x", label: "Show every product", on: () => ((this.metalFilter = NO_FILTER), this.render()) });
     }
     const table = card.createDiv({ cls: C("metal-table") });
     // Column heads on a wide screen, each one sorts; on a phone the list above does that.
@@ -728,7 +761,7 @@ export class LedgerView extends ItemView {
     }
     cols.append(rest);
     const oz = (n: number) => `${n.toFixed(3)} ozt`;
-    for (const g of groups) {
+    for (const g of shown) {
       const gh = table.createDiv({ cls: [C("day"), C("metal-group")] });
       gh.createSpan({ text: `${g.metal[0].toUpperCase()}${g.metal.slice(1)} · ${oz(g.ozt)}` });
       gh.createSpan({ cls: C("num"), text: this.cur(g.melt ?? g.cost) });
@@ -776,7 +809,83 @@ export class LedgerView extends ItemView {
         button(lots.createDiv({ cls: C("chips") }), "Sell some", { icon: "hand-coins", label: `Record a sale of ${l.product}`, on: () => new SaleModal(this.app, this.plugin, null, l.product).open() });
       }
     }
+    if (!shown.length) table.createDiv({ cls: C("muted"), text: "Nothing held matches these filters." });
+    this.drawMetalExtras(body, d, spot, today, melt !== null && stale);
     this.drawSales(body, d);
+  }
+
+  /** Under the holdings: the split by metal, cost over time, where it's kept, and lately. */
+  private drawMetalExtras(body: HTMLElement, d: Data, spot: Spot, today: string, stale = false): void {
+    const cap = (x: string) => `${x[0].toUpperCase()}${x.slice(1)}`;
+    const t = metalTotals(d.lots, d.disposals, today, spot);
+    const steps = costSteps(d.lots, d.disposals, today);
+    const alloc = allocation(d.lots, d.disposals, spot);
+    if (alloc.parts.length || steps.length > 1) {
+      const card = body.createDiv({ cls: C("card") });
+      card.createDiv({ cls: C("card-title"), text: "Breakdown" });
+      // One colour per metal, always the same one, whatever else is held.
+      if (alloc.parts.length > 1)
+        stackBar(card, alloc.parts.map((p) => ({ name: cap(p.metal), value: p.value, share: p.share, cls: C(`metal-${p.metal}`) })), alloc.by === "melt" ? `By metal, at ${stale ? "an out-of-date" : "today's"} spot` : "By metal, at cost (no price for every metal)", this.cur);
+      else if (alloc.parts.length) card.createDiv({ cls: C("muted"), text: `All ${alloc.parts[0].metal}.` });
+      if (steps.length > 1) {
+        stepChart(card, steps, {
+          title: "Cost basis over time",
+          line: "What what's held cost",
+          fmt: this.cur,
+          axis: this.short,
+          dateWords: (iso) => niceDate(iso, today),
+          mark: t.melt !== null && t.unpriced.length === 0 ? { label: stale ? "Melt value, out of date" : "Melt value now", value: t.melt } : undefined,
+        });
+        card.createDiv({ cls: C("muted"), text: "Cost basis only: past spot prices aren't free from the price source, so there's no value line rather than a made-up one." });
+      }
+    }
+
+    const places = storageSummary(d.lots, d.disposals, spot);
+    if (places.length) {
+      const card = body.createDiv({ cls: C("card") });
+      card.createDiv({ cls: C("card-title"), text: "Where it's kept" });
+      const priced = places.every((p) => p.melt !== null);
+      const head = card.createDiv({ cls: [C("metal-place"), C("metal-place-head")] });
+      for (const h of ["Place", "Items", priced ? "Melt value" : "Cost"]) head.createDiv({ text: h });
+      for (const p of places) {
+        const r = card.createDiv({ cls: C("metal-place") });
+        const name = r.createDiv();
+        name.createDiv({ text: p.place || "No place set" });
+        name.createDiv({ cls: C("muted"), text: [priced ? `cost ${this.cur(p.cost)}` : "", p.exempt === p.items ? "all CGT exempt" : p.exempt ? `${p.exempt} CGT exempt` : ""].filter(Boolean).join(" · ") });
+        r.createDiv({ cls: C("num"), text: String(p.items) });
+        r.createDiv({ cls: [C("num"), ...(priced && stale ? [C("is-stale")] : [])], text: this.cur(priced ? p.melt! : p.cost) });
+      }
+      if (places.length > 1) {
+        const r = card.createDiv({ cls: [C("metal-place"), C("metal-place-total")] });
+        r.createDiv({ text: "All" });
+        r.createDiv({ cls: C("num"), text: String(places.reduce((s, p) => s + p.items, 0)) });
+        r.createDiv({ cls: C("num"), text: this.cur(places.reduce((s, p) => s + (priced ? p.melt! : p.cost), 0)) });
+      }
+      card.createDiv({ cls: C("muted"), text: priced ? "For checking insurance cover: melt value is the metal alone; replacing coins costs more." : "At cost: there's no price for every metal yet." });
+    }
+
+    const recent = recentActivity(d.lots, salesOf(d.lots, d.disposals));
+    if (recent.length) {
+      const card = body.createDiv({ cls: C("card") });
+      card.createDiv({ cls: C("card-title"), text: "Recent activity" });
+      for (const a of recent) {
+        const r = card.createDiv({ cls: C("entry") });
+        const m = r.createDiv({ cls: C("grow") });
+        if (a.kind === "bought") {
+          const l = a.lot;
+          m.createDiv({ cls: C("entry-what"), text: `Bought ${l.product}${l.quantity > 1 ? ` × ${l.quantity}` : ""}` });
+          m.createDiv({ cls: C("muted"), text: [niceDate(l.date, today), l.dealer, l.orderRef ? `order ${l.orderRef}` : ""].filter(Boolean).join(" · ") });
+          r.createDiv({ cls: C("num"), text: this.cur(l.pricePaidTotal) });
+          tappable(r, `Bought ${l.product} on ${niceDate(l.date, today)}. Change it`, () => new MetalLotModal(this.app, this.plugin, l).open());
+        } else {
+          const s = a.sale;
+          m.createDiv({ cls: C("entry-what"), text: `Sold ${s.product}${s.quantity > 1 ? ` × ${s.quantity}` : ""}` });
+          m.createDiv({ cls: C("muted"), text: [niceDate(s.date, today), s.buyer, `${s.gain < 0 ? "loss" : "gain"} ${s.gain < 0 ? "−" : "+"}${this.cur(Math.abs(s.gain))}`].filter(Boolean).join(" · ") });
+          r.createDiv({ cls: C("num"), text: this.cur(s.received) });
+          tappable(r, `Sold ${s.product} on ${niceDate(s.date, today)}. Change it`, () => new SaleModal(this.app, this.plugin, s).open());
+        }
+      }
+    }
   }
 
   /** Every sale, newest first, with the gain or loss on it: tap one to change or delete it. */

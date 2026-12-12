@@ -296,6 +296,44 @@ body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
 .brewin-ledger-sale-take { display: grid; gap: 2px; justify-items: end; }
 .brewin-ledger-sale-take input { width: 5.5em; text-align: end; }
 body.is-phone .brewin-ledger-sale-take input { height: 44px; font-size: 16px; }
+/* Holdings filters: one row above the table, wrapping on a phone. A set filter is marked. */
+.brewin-ledger-metal-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.brewin-ledger-metal-filters select { flex: 1 1 9em; max-width: 16em; }
+.brewin-ledger-metal-filters select.brewin-ledger-is-filtered { border-color: var(--interactive-accent); box-shadow: inset 0 0 0 1px var(--interactive-accent); }
+body.is-phone .brewin-ledger-metal-filters select { height: 44px; }
+.brewin-ledger-metal-filter-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
+
+/* One colour per metal, always the same: three from the Brewin family's set (amber, blue, teal), which
+   pass a colour-blind check for every pair on black and on parchment, and grey with a hatch for palladium,
+   since no fourth colour passes beside them. Light amber is under 3:1, so every part is also named with its figure. */
+.theme-dark .brewin-ledger { --brewin-ledger-gold: #d28e05; --brewin-ledger-silver: #338ced; --brewin-ledger-platinum: #00a888; --brewin-ledger-palladium: #5a5a5a; }
+.theme-light .brewin-ledger { --brewin-ledger-gold: #b07a00; --brewin-ledger-silver: #1f6fd0; --brewin-ledger-platinum: #00876c; --brewin-ledger-palladium: #9a9080; }
+.brewin-ledger-metal-gold { background-color: var(--brewin-ledger-gold); }
+.brewin-ledger-metal-silver { background-color: var(--brewin-ledger-silver); }
+.brewin-ledger-metal-platinum { background-color: var(--brewin-ledger-platinum); }
+.brewin-ledger-metal-palladium { background: repeating-linear-gradient(45deg, var(--brewin-ledger-palladium) 0 3px, var(--background-primary) 3px 5px); }
+.brewin-ledger-stack { display: flex; gap: 2px; height: 14px; margin: 6px 0 8px; }
+.brewin-ledger-stack-part { min-width: 4px; flex-basis: 0; transition: opacity 120ms ease; }
+.brewin-ledger-stack-part:first-child { border-radius: 4px 0 0 4px; }
+.brewin-ledger-stack-part:last-child { border-radius: 0 4px 4px 0; }
+.brewin-ledger-stack-part:only-child { border-radius: 4px; }
+.brewin-ledger-chart.is-hot .brewin-ledger-stack-part:not(.is-hot) { opacity: 0.35; }
+.brewin-ledger-stack-key { display: grid; gap: 2px; max-width: 30em; }
+.brewin-ledger-stack-row { display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--radius-s); }
+.brewin-ledger-stack-row.is-hot { background: var(--background-modifier-hover); }
+.brewin-ledger-stack-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.brewin-ledger-chart-mark { fill: var(--background-primary); stroke: var(--text-normal); stroke-width: 2; }
+.brewin-ledger-chart-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--font-ui-small); color: var(--text-muted); margin: 2px 0 4px; }
+.brewin-ledger-chart-key-line { width: 16px; height: 2px; background: var(--interactive-accent); }
+.brewin-ledger-chart-key-ring { width: 8px; height: 8px; border: 2px solid var(--text-normal); border-radius: 50%; }
+.brewin-ledger-chart-key-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+
+/* Where it's kept: place, items, value. */
+.brewin-ledger-metal-place { display: grid; grid-template-columns: 1fr auto 8em; gap: 4px 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-ledger-metal-place > .brewin-ledger-num { text-align: end; }
+.brewin-ledger-metal-place-head { font-size: var(--font-ui-small); color: var(--text-muted); padding-top: 0; }
+.brewin-ledger-metal-place-head > :not(:first-child) { text-align: end; }
+.brewin-ledger-metal-place-total { font-weight: var(--font-semibold); border-bottom: none; }
 /* Four figures across from 760px; the table's eight columns need more room, from 1000px. */
 @container (min-width: 760px) {
   .brewin-ledger-metal-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
