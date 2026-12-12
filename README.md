@@ -32,6 +32,7 @@ It only records. It never moves real money.
   wants, and what an investment has grown by.
 - [**ISA allowance and deposit protection**](#isa-allowance-and-deposit-protection), with the limits in settings.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
+- [**Credit at a service**](#credit-at-a-service): money paid in ahead to a VPN or email provider, with a warning before it runs out.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
 - [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
@@ -242,6 +243,27 @@ Someone you lend to, or borrow from, is an account in the group *Person*.
 
 - Its balance is what they owe you, or a minus when you owe them.
 - *Lend* and *Settle* are moves, so they're neither spending nor income and net worth doesn't change.
+
+</details>
+
+### Credit at a service
+
+Some services take money in ahead, such as a VPN, an email provider or an app store, and take each renewal out
+of that credit. Each is an account in the group *Credit at a service*.
+
+<details><summary>More</summary>
+
+- **Topping up** is *Move money* into it, or **Top up** in its window. It's a move, so it isn't spending.
+- **Renewals** are bills paid from it (*Add a renewal* in its window). Each counts as spending in the month it
+  renews, in its own category, whenever the money went in.
+- **Its window** lists the coming renewals, which ones the credit covers, and how much short the first one it
+  doesn't is, with a top-up ready to save. Its row on *Worth* says how far the credit goes.
+- **Running out:** within 31 days of a renewal the credit won't cover, the Month tab says so, with *Top up*
+  filled in from where the last top-up came from. It's part of the *Running short* switch.
+- **The months ahead:** a regular top-up counts with the bills, and the part of a renewal the credit can't
+  cover comes out of everyday money on its day.
+- It isn't everyday money, savings or a bank deposit: no interest, no deposit protection, and the weekly check
+  asks for its balance once a month, not once a week.
 
 </details>
 

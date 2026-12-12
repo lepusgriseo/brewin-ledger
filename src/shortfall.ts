@@ -1,7 +1,7 @@
 // An account that will run short before pay day: today's balance, the bills, pay and transfers still to
 // come in and out of it, and the spending it usually sees on an ordinary day. Pure.
 
-import { Account, balance, isNoSpend, isPosted, potsOf, whole } from "./ledger";
+import { Account, CREDIT, PERSON, balance, isNoSpend, isPosted, potsOf, whole } from "./ledger";
 import { Bill, posting, upcoming } from "./bills";
 import { addDays, daysBetween } from "./dates";
 import { Entry, Row, same } from "./table";
@@ -42,7 +42,7 @@ export function coverFrom(s: Shortfall, accounts: Account[], rows: Row[], today:
   const need = -s.low;
   const pots = potsOf(s.account, accounts).map((p) => ({ a: p, has: balance(p, rows, today) ?? 0 }));
   const others = accounts
-    .filter((a) => a !== s.account && !a.closed && !a.potOf && !a.typed && a.owner === s.account.owner && a.group !== "Credit card")
+    .filter((a) => a !== s.account && !a.closed && !a.potOf && !a.typed && a.owner === s.account.owner && a.group !== "Credit card" && a.group !== CREDIT && a.group !== PERSON)
     .map((a) => ({ a, has: balance(a, rows, today) ?? 0 }));
   const pick = [...pots.sort((x, y) => y.has - x.has), ...others.sort((x, y) => y.has - x.has)].find((x) => x.has >= need) ?? null;
   return pick?.a ?? null;

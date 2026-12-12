@@ -29,6 +29,7 @@ import { headingOver } from "./pace";
 import { byPot, setAsides } from "./setaside";
 import { readRule, split } from "./needs";
 import { coverFrom, potsCover, shortfalls } from "./shortfall";
+import { creditRunningOut, creditState, creditStates, isCredit, topUpFrom } from "./credit";
 import { cardPayments } from "./card";
 import { renewalsDue } from "./renewals";
 import { findRepeats } from "./repeats";
@@ -203,6 +204,12 @@ export class LedgerView extends ItemView {
       const when = sf.payDay ? `, before pay on ${niceDate(sf.payDay, today)}` : "";
       line(`${sf.account.name} may run short: about ${this.cur(sf.low)} by ${niceDate(sf.on, today)}${when}, with bills still to come and about ${this.cur(sf.perDay)} a day of usual spending.${cover}`, "Move money", () =>
         new EntryModal(this.app, this.plugin, null, { move: true, to: sf.account.name, account: coverFrom(sf, d.accounts, d.rows, today)?.name, amount: Math.ceil(-sf.low / 1000) * 1000 }).open());
+    }
+    for (const s of this.plugin.settings.shortfallOn ? creditRunningOut(creditStates(d.accounts, d.rows, d.bills, today), today) : []) {
+      const f = s.firstShort!;
+      const when = f.date < today ? `was due ${niceDate(f.date, today)}` : f.date === today ? "is due today" : `is due ${niceDate(f.date, today)}`;
+      line(`${s.account.name}: ${this.cur(s.now)} of credit won't cover ${f.bill.name} (${this.cur(-f.change)}), which ${when}. Top up ${this.cur(f.short)}.`, "Top up", () =>
+        new EntryModal(this.app, this.plugin, null, { move: true, to: s.account.name, account: topUpFrom(s.account, d.accounts, d.rows, today)?.name, amount: f.short, what: "Top up" }).open());
     }
     if (d.extra.length) line(`${d.extra.length} posting${d.extra.length === 1 ? " was" : "s were"} made on two devices. Counted once.`, "Tidy", () => void this.plugin.store.tidy());
     if (d.problems.length) {
@@ -685,6 +692,13 @@ export class LedgerView extends ItemView {
     if (!d.goals.length) goals.createDiv({ cls: C("muted"), text: "Nothing to save for yet. A goal adds up the accounts it's kept in." });
     this.drawGoals(goals, d, 0, true);
   }
+  /** How far credit at a service goes, in a few words for its row. */
+  private creditWords(a: Account, d: Data, today: string): string {
+    const s = creditState(a, d.rows, d.bills, today);
+    if (!s.next) return "no renewals set";
+    if (s.firstShort) return s.covers ? `covers ${s.covers} renewal${s.covers === 1 ? "" : "s"}, then ${this.cur(s.firstShort.short)} short` : `${this.cur(s.firstShort.short)} short on ${niceDate(s.firstShort.date, today)}`;
+    return `covers ${s.covers === 1 ? "the next renewal" : `${s.covers} renewals`}, to ${niceDate(s.uses.filter((u) => u.change < 0).pop()!.date, today)}`;
+  }
   private accountRow(parent: HTMLElement, a: Account, d: Data, today: string): void {
     const r = parent.createDiv({ cls: C("entry") });
     const m = r.createDiv({ cls: C("grow") });
@@ -692,7 +706,7 @@ export class LedgerView extends ItemView {
     const b = whole(a, d.accounts, d.rows, today);
     const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
     const age = last ? daysBetween(last, today) : 0;
-    m.createDiv({ cls: C("muted"), text: [a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`].filter(Boolean).join(" · ") });
+    m.createDiv({ cls: C("muted"), text: [a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
     r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
     tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
     const pots = potsOf(a, d.accounts).filter((x) => !x.closed || balance(x, d.rows, today));

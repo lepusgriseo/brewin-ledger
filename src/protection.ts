@@ -1,9 +1,9 @@
 // Deposit protection: your cash added up per banking licence, against the limit per person (a setting).
 // A joint account counts half to you. Brands that share a licence are put together with the account's
 // "licence" property; without it, the bank's name is the licence. Investments, pensions, stocks and
-// shares ISAs and what's owed aren't deposits, so they aren't in it. Pure.
+// shares ISAs, credit at a service and what's owed aren't deposits, so they aren't in it. Pure.
 
-import { Account, whole } from "./ledger";
+import { Account, CREDIT, whole } from "./ledger";
 import { isDebt } from "./loan";
 import { isaKind } from "./isa";
 import { Row } from "./table";
@@ -16,7 +16,7 @@ export interface BankTotal {
   accounts: Account[];
 }
 const isDeposit = (a: Account, all: Account[]): boolean =>
-  !a.closed && !a.potOf && !a.typed && !isDebt(a.group) && !["Investment", "Pension", "Person"].includes(a.group) && a.owner !== "other" && isaKind(a, all) !== "stocks";
+  !a.closed && !a.potOf && !a.typed && !isDebt(a.group) && !["Investment", "Pension", "Person", CREDIT].includes(a.group) && a.owner !== "other" && isaKind(a, all) !== "stocks";
 
 export function perLicence(accounts: Account[], rows: Row[], today: string): BankTotal[] {
   const out = new Map<string, BankTotal>();

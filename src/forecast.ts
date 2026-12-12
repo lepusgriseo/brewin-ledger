@@ -7,6 +7,7 @@ import { Bill, Upcoming, upcoming } from "./bills";
 import { Account, Accounts, Side, balance, effect, findAccount, incomeNames, isPosted, monthSummary } from "./ledger";
 import { Category, Planned, Row, mainOf, same } from "./table";
 import { OtherBudget, budgetAt } from "./budgets";
+import { creditStates, isCredit, topUpsNeeded } from "./credit";
 
 export interface AheadMonth {
   month: string;
@@ -119,6 +120,7 @@ export function lookAhead(i: AheadInput): Ahead {
     return sum;
   };
 
+  const topUps = topUpsNeeded(creditStates(i.accounts.filter((a) => a.owner === "me"), i.rows, i.bills, i.today, last));
   const months: AheadMonth[] = [];
   let bal = start;
   for (let k = 0; k < n; k++) {
@@ -134,7 +136,11 @@ export function lookAhead(i: AheadInput): Ahead {
     for (const u of coming) {
       if (monthOf(u.date) !== month && !(k === 0 && u.date < from)) continue;
       const b = u.bill;
-      if (b.kind === "transfer") {
+      // Topping up credit at a service pays for what it will renew, so it counts with the bills.
+      if (b.kind === "transfer" && isCredit(findAccount(i.ix, b.to)) && spendable(b.account) && !spendable(b.to)) {
+        m.bills += u.amount;
+        on(u.date, -u.amount);
+      } else if (b.kind === "transfer") {
         const net = (spendable(b.to) ? u.amount : 0) - (spendable(b.account) ? u.amount : 0);
         m.moved -= net;
         on(u.date, net);
@@ -143,6 +149,12 @@ export function lookAhead(i: AheadInput): Ahead {
         else m.bills += u.amount;
         on(u.date, b.kind === "income" ? u.amount : -u.amount);
       }
+    }
+    // A renewal that's more than the credit at a service holds is topped up from everyday money.
+    for (const [date, amount] of topUps) {
+      if (monthOf(date) !== month && !(k === 0 && date < from)) continue;
+      m.bills += amount;
+      on(date, -amount);
     }
     for (const p of i.planned) {
       const d = dayOf(p);

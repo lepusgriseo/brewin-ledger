@@ -15,9 +15,11 @@ import { Category, Row, mainOf, same } from "./table";
 export type Owner = "me" | "joint" | "other";
 export const OWNERS: Owner[] = ["me", "joint", "other"];
 export const OWNER_LABEL: Record<Owner, string> = { me: "Mine", joint: "Joint", other: "Someone else's" };
-export const GROUPS = ["Current", "Pot", "Savings", "ISA", "Credit card", "Loan", "Mortgage", "Investment", "Pension", "Person", "Other"];
+export const GROUPS = ["Current", "Pot", "Savings", "ISA", "Credit card", "Loan", "Mortgage", "Investment", "Pension", "Person", "Credit at a service", "Other"];
 /** Someone you've lent money to or borrowed from: what they owe you is its balance, a minus when you owe them. */
 export const PERSON = "Person";
+/** Money paid in ahead to a service, which its renewals come out of. */
+export const CREDIT = "Credit at a service";
 
 export interface Account {
   path: string;
@@ -154,7 +156,7 @@ export function whole(a: Account, list: Iterable<Account>, rows: Row[], on: stri
   return own === null ? null : own + inPots(a, list, rows, on);
 }
 /** Whether an account can be split into pots. */
-export const canSplit = (a: Account): boolean => !a.closed && !a.potOf && a.group !== "Credit card";
+export const canSplit = (a: Account): boolean => !a.closed && !a.potOf && a.group !== "Credit card" && a.group !== CREDIT;
 
 /** Your accounts added up; the joint account and other people's money aren't in it. */
 export function netWorth(list: Account[], rows: Row[], on: string): number | null {

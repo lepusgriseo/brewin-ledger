@@ -1,7 +1,7 @@
 // Interest: the rate an account had on any day (past rates are kept when it changes), and what your
 // savings will earn over the months ahead, with the regular transfers into them. Pure.
 
-import { Account, balance, potsOf } from "./ledger";
+import { Account, CREDIT, PERSON, balance, potsOf } from "./ledger";
 import { Bill, monthly } from "./bills";
 import { grow } from "./goals";
 import { Row, same } from "./table";
@@ -41,7 +41,8 @@ export interface SavingsAhead {
 export function savingsAhead(accounts: Account[], rows: Row[], bills: Bill[], today: string, months = 12): SavingsAhead[] {
   const out: SavingsAhead[] = [];
   for (const a of accounts) {
-    if (a.closed || a.typed || a.spendable || a.owner !== "me" || a.group === "Credit card") continue;
+    // Credit at a service and what someone owes you aren't savings.
+    if (a.closed || a.typed || a.spendable || a.owner !== "me" || ["Credit card", PERSON, CREDIT].includes(a.group)) continue;
     const now = balance(a, rows, today);
     if (now === null || (now <= 0 && !potsOf(a, accounts).length)) continue;
     let perMonth = 0;

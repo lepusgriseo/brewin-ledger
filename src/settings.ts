@@ -109,7 +109,7 @@ export class LedgerSettingTab extends PluginSettingTab {
         this.text("Shares to aim for", "Needs, wants and kept as shares of what comes in, such as 50/30/20.", () => s.split, (v) => (s.split = readRule(v) ? v.trim() : DEFAULT_SETTINGS.split), "50/30/20"),
       ]),
       feature("paceOn", "🏃 Spending pace", "Warns when a category is heading over its budget.", "From the 5th of the month, on the Month tab."),
-      feature("shortfallOn", "⚠️ Running short", "Warns when an account may dip below zero before pay comes in.", "On the Month tab, with Move money."),
+      feature("shortfallOn", "⚠️ Running short", "Warns when an account may dip below zero before pay comes in, or credit at a service won't cover its next renewal.", "On the Month tab, with Move money."),
       feature("repeatsOn", "🔁 Looks like a bill", "Spending you log on a steady rhythm, offered as a bill.", "The card on the Bills tab."),
       feature("isaOn", "🏦 ISA allowance", "What's gone into your ISAs this tax year.", "The card on the Worth tab.", [
         this.text("ISA allowance", "What can go into all your ISAs in a tax year. The rules change, so check it each April.", () => plainMoney(s.isaTotal), (v) => (s.isaTotal = Math.abs(toPence(v) ?? DEFAULT_SETTINGS.isaTotal)), "20000.00"),
