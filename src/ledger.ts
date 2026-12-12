@@ -5,6 +5,7 @@
 // the joint account is your spending, under Joint, and what you buy for it isn't (it comes back when
 // you settle up). A credit card purchase counts the day you buy. A refund makes its category smaller.
 
+import type { Agreed } from "./reconcile";
 import { addDays, addMonths, monthEnd, monthOf, monthsBetween } from "./dates";
 import type { CardDays } from "./card";
 import type { Rate } from "./interest";
@@ -37,6 +38,8 @@ export interface Account {
   closed: boolean;
   /** When its balance was last checked against the bank. */
   checked: string | null;
+  /** Statements agreed: each one's last day and closing balance. */
+  agreed: Agreed[];
   /** The account this is a pot in. Its money is kept here, and the parent's own balance is what's in no pot. */
   potOf: string | null;
   /** A credit card's statement and payment days. */

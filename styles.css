@@ -242,3 +242,28 @@ body.is-phone .workspace-leaf-content .view-content.brewin-ledger {
   padding: 12px 12px calc(var(--brewin-ledger-navbar-room) + max(32px, var(--safe-area-inset-bottom, 0px)));
 }
 .brewin-ledger-num.is-short { color: var(--text-error); }
+
+/* ── Reports ─────────────────────────────────────────────────────────────── */
+.brewin-ledger-report { display: grid; gap: 12px; margin-top: 10px; }
+.brewin-ledger-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 120px; }
+.brewin-ledger-bar { display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 2px; }
+.brewin-ledger-bar-col { position: relative; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-ledger-bar-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--interactive-accent); border-radius: 3px 3px 0 0; }
+.brewin-ledger-bar-mark { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--text-normal); }
+.brewin-ledger-bar-label { text-align: center; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.brewin-ledger-good { color: var(--color-green); }
+.brewin-ledger-worse { color: var(--color-red); }
+.brewin-ledger-tick-line { align-items: center; min-height: 44px; }
+.brewin-ledger-reconcile-sum .brewin-ledger-row.brewin-ledger-good,
+.brewin-ledger-reconcile-sum .brewin-ledger-row.brewin-ledger-worse { font-weight: 600; }
+
+/* Savings and pots stand out on Ahead: their own colour, a mark, and an underline, so it isn't colour alone. */
+.brewin-ledger-savings-ahead { border-left: 4px solid var(--color-cyan); }
+.brewin-ledger-saved { color: color-mix(in srgb, var(--color-cyan) 55%, var(--text-normal)); }
+.brewin-ledger-card-title.brewin-ledger-saved { display: flex; align-items: center; gap: 6px; }
+.brewin-ledger-card-title.brewin-ledger-saved > span:last-child { border-bottom: 2px solid currentColor; }
+.brewin-ledger-saved-icon { display: inline-flex; }
+.brewin-ledger-saved-icon svg { width: 18px; height: 18px; }
+.brewin-ledger-entry-what.brewin-ledger-saved { width: fit-content; border-bottom: 1px dotted currentColor; }
+.brewin-ledger-saved-row > * { color: color-mix(in srgb, var(--color-cyan) 55%, var(--text-normal)); }
+.brewin-ledger-saved-label { border-bottom: 1px dotted currentColor; }

@@ -113,6 +113,8 @@ export class ReceiptBox {
   }
 
   draw(parent: HTMLElement): void {
+    // Turned off, an entry that already has receipts still shows them.
+    if (!this.plugin.settings.receiptsOn && !this.any) return;
     const box = parent.createDiv({ cls: C("receipts") });
     box.createDiv({ cls: C("field-label"), text: "Receipt or invoice (optional)" });
     this.list = box.createDiv({ cls: C("list") });

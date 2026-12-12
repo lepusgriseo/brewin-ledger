@@ -6,7 +6,10 @@ import { App, TAbstractFile, TFile, getFrontMatterInfo, normalizePath, parseYaml
 import { Account, Accounts, ADJUSTMENT, NO_SPEND, TRANSFER, accountIndex, isNoSpend, isPosted, loggedOn, findAccount, joinPots, unknownAccounts, whole } from "./ledger";
 import { Bill, due, posting } from "./bills";
 import { Goal } from "./goals";
-import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge } from "./records";
+import { agreedFor } from "./reconcile";
+import { plainMoney } from "./money";
+import type { Payslip } from "./payslip";
+import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge, payslipFrom } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
 import { addDays, isMonth, monthOf, todayISO } from "./dates";
@@ -36,6 +39,7 @@ export interface Data {
   rows: Row[];
   bills: Bill[];
   goals: Goal[];
+  payslips: Payslip[];
   cats: Category[];
   /** Budgets from before a change, and for one month only. */
   other: OtherBudget[];
@@ -67,8 +71,8 @@ export interface Data {
  */
 export type Mode = "plain" | "locked" | "open" | "nokey";
 
-const SUB = { months: "Transactions", accounts: "Accounts", bills: "Bills", goals: "Goals" } as const;
-export type NoteKind = "accounts" | "bills" | "goals";
+const SUB = { months: "Transactions", accounts: "Accounts", bills: "Bills", goals: "Goals", payslips: "Payslips" } as const;
+export type NoteKind = "accounts" | "bills" | "goals" | "payslips";
 
 /** Characters a file name can't have on any platform Obsidian runs on, and the arrow transfers use. */
 export const safeName = (s: string): string => s.replace(/[\\/:*?"<>|#^[\]→]/g, " ").replace(/->/g, " ").replace(/\s+/g, " ").trim();
@@ -515,6 +519,7 @@ export class LedgerStore {
     const read: Account[] = [];
     const bills: Bill[] = [];
     const goals: Goal[] = [];
+    const payslips: Payslip[] = [];
     const problems: Problem[] = [];
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
@@ -555,6 +560,10 @@ export class LedgerStore {
         const r = goalFrom(path, name, this.fm(text));
         if (r.goal) goals.push(r.goal);
         note(r.why);
+      } else if (dir === SUB.payslips) {
+        const r = payslipFrom(path, this.fm(text));
+        if (r.slip) payslips.push(r.slip);
+        note(r.why);
       }
     }
     for (const [path, why] of this.bare) problems.push({ path, line: 0, raw: "", why: `this isn't encrypted yet. ${why}` });
@@ -571,7 +580,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -906,6 +915,17 @@ export class LedgerStore {
     return m;
   }
   /** Puts the goals in this order, as one step to undo. */
+  /** Agrees a statement: the account's entries up to its last day add up to what it says. */
+  async agree(a: Account, date: string, balance: number): Promise<void> {
+    const list = [...a.agreed.filter((x) => x.date !== date), { date, balance }].sort((x, y) => x.date.localeCompare(y.date));
+    await this.setProps(a.path, { agreed: list.map((x) => `${x.date} ${plainMoney(x.balance)}`) }, `agree ${a.name}'s statement`);
+    this.notify();
+  }
+  /** The agreed statement an entry falls in, if it does. */
+  agreedFor(r: { date: string; account: string; to: string | null }): { account: string; date: string } | null {
+    const d = this.data();
+    return agreedFor(r, d.ix, (a) => a.agreed);
+  }
   async orderGoals(goals: Goal[]): Promise<void> {
     for (const [i, g] of goals.entries()) if (g.order !== i + 1) await this.setProps(g.path, { order: i + 1 }, "the order of the goals");
     this.notify();

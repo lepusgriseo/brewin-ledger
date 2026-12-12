@@ -19,6 +19,7 @@ import { withRate } from "./interest";
 import { LoanState, isDebt, isLoan, loanState, overpay } from "./loan";
 import { fromUnits, growthOf } from "./invest";
 import { monthlySpending } from "./goals";
+import { ReconcileModal, reconcilable } from "./reconcileModal";
 import { averageMonths } from "./forecast";
 import { ISA_KINDS, IsaKind } from "./isa";
 import { renewalTask } from "./renewals";
@@ -108,6 +109,13 @@ export class AccountModal extends LedgerModal {
       });
     }
 
+    if (a && ready && reconcilable(a)) {
+      const last = a.agreed[a.agreed.length - 1];
+      button(el, last ? `Check against a statement (agreed to ${niceDate(last.date)})` : "Check against a statement", { icon: "list-checks", cls: C("link"), on: () => {
+        this.close();
+        new ReconcileModal(this.app, this.plugin, a).open();
+      } });
+    }
     const g = a && ready ? growthOf(a, rows, today) : null;
     if (a && g && g.paidIn > 0) {
       const box = el.createDiv({ cls: C("card") });
@@ -226,7 +234,7 @@ export class AccountModal extends LedgerModal {
           const signed = o === null ? null : isDebt(group.value) && !isTyped ? -o : o;
           const date = isISO(openingDate.value) ? openingDate.value : today;
           const next: Account = {
-            path: a?.path ?? "", name: name.value.trim(), bank: bank.value.trim(), group: group.value, owner: owner.value as Owner,
+            path: a?.path ?? "", agreed: a?.agreed ?? [], name: name.value.trim(), bank: bank.value.trim(), group: group.value, owner: owner.value as Owner,
             typed: isTyped, values: isTyped ? (a?.typed && a.values.length ? a.values : signed === null ? [] : [{ date, amount: signed }]) : [],
             opening: isTyped ? null : signed, openingDate: isTyped || signed === null ? null : date,
             rate: Number(rate.value.replace("%", "")) || 0, spendable: spendable.checked, closed: closed?.checked ?? false, checked: a?.checked ?? null, potOf: part?.value || null,
@@ -341,7 +349,7 @@ export class PotModal extends LedgerModal {
       if (put < 0) return void new Notice("Type an amount above zero."), amount.focus(), false;
       const move = from.value === "move";
       if (move && put > (free() ?? 0)) return void new Notice(`Only ${money(free() ?? 0, settings.currency)} of ${a.name} isn't in a pot.`), amount.focus(), false;
-      await store.addPot({ name: name.value.trim(), bank: a.bank, group: a.group, owner: a.owner, potOf: a.name, typed: false, values: [], opening: 0, openingDate: today, rate: 0, spendable: spendable.checked, closed: false, checked: null }, put, move, today);
+      await store.addPot({ name: name.value.trim(), bank: a.bank, group: a.group, owner: a.owner, potOf: a.name, agreed: [], typed: false, values: [], opening: 0, openingDate: today, rate: 0, spendable: spendable.checked, closed: false, checked: null }, put, move, today);
       this.parent = a.name;
       return true;
     };

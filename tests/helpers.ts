@@ -4,7 +4,7 @@ import { Category, Entry, Row, entryLine } from "../src/table";
 
 export const acc = (name: string, o: Partial<Account> = {}): Account => ({
   path: `A/${name}.md`, name, bank: "", group: "Current", owner: "me", opening: 100000, openingDate: "2026-01-01", rate: 0,
-  values: [], typed: false, spendable: true, closed: false, checked: null, potOf: null, card: null, rates: [], payment: null, units: null, paidIn: null, isa: null, licence: null, ...o,
+  values: [], typed: false, spendable: true, closed: false, checked: null, agreed: [], potOf: null, card: null, rates: [], payment: null, units: null, paidIn: null, isa: null, licence: null, ...o,
 });
 export const ACCOUNTS = [
   acc("Main"),

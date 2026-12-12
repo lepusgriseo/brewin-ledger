@@ -19,6 +19,7 @@ import { SettleModal } from "./settleModal";
 import { FixModal, drawLocked } from "./lockModals";
 import { LooseModal } from "./receiptUi";
 import { SearchModal } from "./searchModal";
+import { ReportsModal } from "./reportsModal";
 import { WeeklyModal } from "./weeklyModal";
 import { weeklyDue } from "./weekly";
 import { splitBase } from "./split";
@@ -115,6 +116,7 @@ export class LedgerView extends ItemView {
     const u = iconButton(head, "undo-2", undo ? `Undo ${undo}` : "Nothing to undo", () => void this.plugin.undo());
     u.disabled = !undo;
     if (store.isOpen && store.started) iconButton(head, "search", "Search entries", () => new SearchModal(this.app, this.plugin).open());
+    if (store.isOpen && store.started) iconButton(head, "bar-chart-3", "Reports", () => new ReportsModal(this.app, this.plugin).open());
     if (store.mode === "open") iconButton(head, "lock", "Lock the Ledger", () => this.plugin.lock());
     button(head, "Add", { icon: "plus", cta: true, label: "Add to the ledger", on: () => this.plugin.quickAdd() });
     if (!store.ready) {
@@ -196,7 +198,7 @@ export class LedgerView extends ItemView {
     for (const c of cardsDue.filter((x) => !x.estimate && x.date <= addDays(today, 7))) {
       line(`Pay ${c.card.name}: ${this.cur(c.amount)} by ${niceDate(c.date, today)}.`, "Pay", () => new EntryModal(this.app, this.plugin, null, { move: true, account: c.from ?? undefined, to: c.card.name, amount: c.amount, what: "Card payment" }).open());
     }
-    for (const sf of shortfalls(d.accounts, d.rows, d.bills, today, 35, cardsDue)) {
+    for (const sf of this.plugin.settings.shortfallOn ? shortfalls(d.accounts, d.rows, d.bills, today, 35, cardsDue) : []) {
       const cover = potsCover(sf, d.accounts) ? ` Its pots hold ${this.cur(sf.inPots)}.` : "";
       const when = sf.payDay ? `, before pay on ${niceDate(sf.payDay, today)}` : "";
       line(`${sf.account.name} may run short: about ${this.cur(sf.low)} by ${niceDate(sf.on, today)}${when}, with bills still to come and about ${this.cur(sf.perDay)} a day of usual spending.${cover}`, "Move money", () =>
@@ -293,7 +295,7 @@ export class LedgerView extends ItemView {
     button(ch, "Budget", { icon: "sliders-horizontal", on: () => new BudgetModal(this.app, this.plugin).open() });
     if (!s.lines.length) cats.createDiv({ cls: C("muted"), text: "Nothing spent yet." });
     const top = Math.max(1, ...s.lines.map((l) => l.spent));
-    const pace = this.month === monthOf(today) ? headingOver(today, this.side, d.rows, d.ix, this.plugin.store.catsAt(this.month), d.bills) : [];
+    const pace = this.month === monthOf(today) && this.plugin.settings.paceOn ? headingOver(today, this.side, d.rows, d.ix, this.plugin.store.catsAt(this.month), d.bills) : [];
     for (const l of s.lines) {
       const r = cats.createDiv({ cls: [C("cat"), ...(this.only && same(this.only, l.name) ? ["is-on"] : [])] });
       const over = l.budget !== null && l.spent > l.budget;
@@ -316,7 +318,8 @@ export class LedgerView extends ItemView {
       });
     }
 
-    this.drawSplit(left, d, s.income, s.lines);
+    if (s.income || s.spent) button(left, "Month in review", { icon: "bar-chart-3", cls: C("link"), on: () => new ReportsModal(this.app, this.plugin, "review", null, this.month).open() });
+    if (this.plugin.settings.needsOn) this.drawSplit(left, d, s.income, s.lines);
     this.drawTags(left, d);
     this.drawEntries(cols.createDiv(), d, s.daysLogged);
   }
@@ -408,6 +411,10 @@ export class LedgerView extends ItemView {
     const card = el.createDiv({ cls: C("card") });
     const head = card.createDiv({ cls: C("card-head") });
     head.createDiv({ cls: C("card-title"), text: this.only ?? "Entries" });
+    if (this.only) {
+      const cat = this.only;
+      button(head, "Trend", { icon: "trending-up", label: `${cat} over time`, on: () => new ReportsModal(this.app, this.plugin, "trends", { kind: "category", name: mainOf(cat) }).open() });
+    }
     if (this.only) button(head, "Show all", { icon: "x", on: () => {
       this.only = null;
       this.render();
@@ -474,6 +481,7 @@ export class LedgerView extends ItemView {
 
   /** Spending logged by hand on a steady rhythm: offered as a bill that posts itself. */
   private drawRepeats(body: HTMLElement, d: Data, today: string): void {
+    if (!this.plugin.settings.repeatsOn) return;
     const found = findRepeats(d.rows, d.bills, d.notBills, today).slice(0, 5);
     if (!found.length) return;
     const card = body.createDiv({ cls: C("card") });
@@ -669,6 +677,7 @@ export class LedgerView extends ItemView {
       for (const a of shut) this.accountRow(det, a, d, today);
     }
 
+    if (!this.plugin.settings.goalsOn) return;
     const goals = cols.createDiv().createDiv({ cls: C("card") });
     const gh = goals.createDiv({ cls: C("card-head") });
     gh.createDiv({ cls: C("card-title"), text: "Goals" });
@@ -772,6 +781,7 @@ export class LedgerView extends ItemView {
 
   /** Cash per banking licence against the deposit protection limit. */
   private drawProtection(parent: HTMLElement, d: Data, today: string): void {
+    if (!this.plugin.settings.protectionOn) return;
     const list = perLicence(d.accounts, d.rows, today);
     if (!list.length) return;
     const limit = this.plugin.settings.protection;
@@ -794,6 +804,7 @@ export class LedgerView extends ItemView {
 
   /** This tax year's ISA allowance: paid in across all ISAs, against the limits in settings. */
   private drawIsa(parent: HTMLElement, d: Data, today: string): void {
+    if (!this.plugin.settings.isaOn) return;
     if (!d.accounts.some((a) => !a.closed && isaKind(a, d.accounts))) return;
     const s = this.plugin.settings;
     const y = isaPaidIn(d.accounts, d.rows, today);
@@ -824,17 +835,19 @@ export class LedgerView extends ItemView {
     if (!list.length) return;
     const card = parent.createDiv({ cls: [C("card"), C("savings-ahead")] });
     const head = card.createDiv({ cls: C("card-head") });
-    head.createDiv({ cls: C("card-title"), text: "Savings and pots" });
+    const title = head.createDiv({ cls: [C("card-title"), C("saved")] });
+    setIcon(title.createSpan({ cls: C("saved-icon") }), "piggy-bank");
+    title.createSpan({ text: "Savings and pots" });
     const interest = list.reduce((s, x) => s + x.interest, 0);
     head.createDiv({ cls: [C("num"), "is-in"], text: `+${this.cur(interest)} interest` });
     card.createDiv({ cls: C("muted"), text: "In a year, at today's rates, with the regular transfers in and out. Not in your everyday money above." });
     for (const s of list) {
       const r = card.createDiv({ cls: C("entry") });
       const m = r.createDiv({ cls: C("grow") });
-      m.createDiv({ cls: C("entry-what"), text: potLabel(s.account) });
+      m.createDiv({ cls: [C("entry-what"), C("saved")], text: potLabel(s.account) });
       const bits = [`${this.cur(s.now)} now`, s.rate ? `${s.rate}%` : "no interest", s.perMonth ? `${s.perMonth > 0 ? "+" : "−"}${this.short(Math.abs(s.perMonth))} a month` : "", s.interest ? `+${this.cur(s.interest)} interest` : ""];
       m.createDiv({ cls: C("muted"), text: bits.filter(Boolean).join(" · ") });
-      r.createDiv({ cls: C("num"), text: this.cur(s.then) });
+      r.createDiv({ cls: [C("num"), C("saved")], text: this.cur(s.then) });
       tappable(r, `${s.account.name}: ${this.cur(s.then)} in a year. Open it`, () => new AccountModal(this.app, this.plugin, s.account).open());
     }
   }
@@ -861,8 +874,8 @@ export class LedgerView extends ItemView {
       this.extra = v;
       this.render();
     });
-    if (this.extra) what.createDiv({ cls: C("muted"), text: `${this.short(this.extra)} more a month leaves ${this.cur(a.months[11].closing)} after a year${d.goals.length > 1 ? ", going to your first goal" : ""}. Nothing is saved.` });
-    this.drawGoals(what, d, this.extra);
+    if (this.extra) what.createDiv({ cls: C("muted"), text: `${this.short(this.extra)} more a month leaves ${this.cur(a.months[11].closing)} after a year${d.goals.length > 1 && this.plugin.settings.goalsOn ? ", going to your first goal" : ""}. Nothing is saved.` });
+    if (this.plugin.settings.goalsOn) this.drawGoals(what, d, this.extra);
 
     this.drawSavingsAhead(left, d, today);
     const cards = cardPayments(d.accounts, d.rows, today);
@@ -901,18 +914,20 @@ export class LedgerView extends ItemView {
       const t = sum.createDiv({ cls: C("grow") });
       t.createDiv({ cls: C("entry-what"), text: monthName(m.month) });
       const out = m.bills + m.planned + m.everyday + m.moved + m.extra;
-      t.createDiv({ cls: C("muted"), text: `+${this.short(m.income)} · −${this.short(out)}${m.plannedItems.length ? ` · ${m.plannedItems.map((p) => p.what).join(", ")}` : ""}` });
+      const line = t.createDiv({ cls: C("muted"), text: `+${this.short(m.income)} · −${this.short(out)}${m.plannedItems.length ? ` · ${m.plannedItems.map((p) => p.what).join(", ")}` : ""}` });
+      if (m.moved > 0) line.createSpan({ cls: C("saved"), text: ` · saved ${this.short(m.moved)}` });
       sum.createDiv({ cls: [C("num"), ...(m.closing < 0 ? ["is-over"] : [])], text: this.cur(m.closing) });
-      const row = (label: string, v: number, always = false) => {
+      const row = (label: string, v: number, always = false, saved = false) => {
         if (!v && !always) return;
-        const r = det.createDiv({ cls: C("row") });
-        r.createDiv({ cls: C("grow"), text: label });
+        const r = det.createDiv({ cls: [C("row"), ...(saved ? [C("saved-row")] : [])] });
+        if (saved) r.createDiv({ cls: C("grow") }).createSpan({ cls: C("saved-label"), text: label });
+        else r.createDiv({ cls: C("grow"), text: label });
         r.createDiv({ cls: C("num"), text: this.cur(v) });
       };
       row("Start with", m.opening, true);
       row("Income", m.income);
       row("Bills", -m.bills);
-      row("Moved to savings and others", -m.moved);
+      row("Moved to savings and others", -m.moved, false, true);
       for (const p of m.plannedItems) row(p.what, -p.amount);
       row("Everyday spending", -m.everyday);
       row("What-if saving", -m.extra);

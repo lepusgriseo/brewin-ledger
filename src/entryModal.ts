@@ -1,6 +1,7 @@
 // Quick add, and changing an entry. Adding asks for the amount first; a name typed before brings back
 // its category, account and whom it was for.
 
+import { ReportsModal } from "./reportsModal";
 import { App, Notice } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
 import { ADJUSTMENT, TRANSFER, findAccount } from "./ledger";
@@ -97,6 +98,8 @@ function newCategory(plugin: BrewinLedgerPlugin, select: HTMLSelectElement, kind
 }
 
 export class EntryModal extends LedgerModal {
+  /** Asked once already about changing an agreed statement. */
+  private pastAgreed = false;
   private mode: Mode = "out";
   /** The parts of a split purchase, as typed; null when it isn't split. */
   private split: { category: string; amount: string }[] | null = null;
@@ -351,6 +354,13 @@ export class EntryModal extends LedgerModal {
         id: r?.id || this.pre.waiting || newId(),
         receipts: this.files.kept,
       };
+      // In a statement that's been agreed, anything that changes what it adds up to asks first.
+      const moved = !r || r.date !== e.date || r.amount !== e.amount || !same(r.account, e.account) || !same(r.to ?? "", e.to ?? "") || !!this.split !== this.parts.length > 1;
+      const hit = moved ? ((r && store.agreedFor(r)) || store.agreedFor(e)) : null;
+      if (hit && !this.pastAgreed) {
+        this.pastAgreed = true;
+        throw new Error(`That's in the ${hit.account} statement you agreed, to ${niceDate(hit.date)}: it wouldn't add up any more. Press Save again to change it anyway.`);
+      }
       if (this.split) {
         const parts = this.split.map((x) => ({ category: x.category, amount: toPence(x.amount) }));
         if (parts.some((x) => x.amount === null || x.amount <= 0)) return void new Notice("Give each part an amount above zero."), false;
@@ -395,7 +405,14 @@ export class EntryModal extends LedgerModal {
     };
     const waiting = this.pre.waiting;
     let sure = false;
-    const foot = this.foot({ text: "Save", act: save }, r && this.parts.length > 1 ? { text: "Delete", ask: `Delete all ${this.parts.length} parts of ${r.what}?`, act: () => store.saveSplit(this.parts, []) } : r ? { text: "Delete", act: () => store.remove(r) } : waiting ? { text: "Delete", act: async () => {
+    const foot = this.foot({ text: "Save", act: save }, r && this.parts.length > 1 ? { text: "Delete", ask: `Delete all ${this.parts.length} parts of ${r.what}?`, act: () => store.saveSplit(this.parts, []) } : r ? { text: "Delete", act: async () => {
+      const hit = store.agreedFor(r);
+      if (hit && !this.pastAgreed) {
+        this.pastAgreed = true;
+        throw new Error(`That's in the ${hit.account} statement you agreed, to ${niceDate(hit.date)}. Press Delete again to delete it anyway.`);
+      }
+      await store.remove(r);
+    } } : waiting ? { text: "Delete", act: async () => {
       if (!sure) {
         sure = true;
         throw new Error("This can't be undone. Press Delete again to throw it away.");
@@ -407,6 +424,10 @@ export class EntryModal extends LedgerModal {
         this.close();
         new EntryModal(this.app, this.plugin, null, { amount: this.parts.length > 1 ? undefined : Math.abs(r.amount), what: r.what, category: this.parts.length > 1 ? undefined : r.category, account: r.account, to: r.to ?? undefined, move: !!r.to, note: r.note && !isToSort(r.note) && r.note !== CHECK_NOTE ? r.note : undefined, mode: r.amount > 0 && !r.to ? "in" : "out", forJoint: r.for.startsWith("joint") }).open();
       } }), foot.querySelector(`.${C("grow")}`));
+      if (r.what.trim() && !r.to) foot.insertBefore(iconButton(foot, "trending-up", `${r.what} over time`, () => {
+        this.close();
+        new ReportsModal(this.app, this.plugin, "trends", { kind: "payee", name: r.what.trim() }).open();
+      }), foot.querySelector(`.${C("grow")}`));
     }
     if (!r && !waiting) {
       const more = button(foot, "Save and add another", {

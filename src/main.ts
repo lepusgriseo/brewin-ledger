@@ -2,6 +2,10 @@ import { MarkdownRenderChild, Notice, Plugin, WorkspaceLeaf } from "obsidian";
 import { SearchModal } from "./searchModal";
 import { WeeklyModal } from "./weeklyModal";
 import { CsvModal } from "./csvModal";
+import { ReportsModal } from "./reportsModal";
+import { PayslipModal } from "./payslipModal";
+import { ExportModal } from "./exportModal";
+import { ReconcileModal } from "./reconcileModal";
 import { TestBackupModal } from "./testModals";
 import { LEDGER_VIEW, LedgerView, TABS, Tab } from "./view";
 import { LedgerSettingTab, LedgerSettings, cleanSettings } from "./settings";
@@ -83,6 +87,14 @@ export default class BrewinLedgerPlugin extends Plugin {
     this.addCommand({ id: "settle", name: "Settle up with the joint account", callback: () => this.unlocked(() => new SettleModal(this.app, this).open()) });
     this.addCommand({ id: "nothing-spent", name: "Nothing spent today", callback: () => this.unlocked(() => void this.nothingSpent()) });
     this.addCommand({ id: "test-backup", name: "Test the latest backup", callback: () => this.unlocked(() => new TestBackupModal(this.app, this).open()) });
+    this.addCommand({ id: "reconcile", name: "Check an account against a statement", callback: () => this.unlocked(() => new ReconcileModal(this.app, this).open()) });
+    this.addCommand({ id: "export", name: "Export entries and receipts", callback: () => this.unlocked(() => new ExportModal(this.app, this).open()) });
+    this.addCommand({ id: "payslip", name: "Add a payslip", checkCallback: (checking) => {
+      if (!this.settings.payslipsOn) return false;
+      if (!checking) this.unlocked(() => new PayslipModal(this.app, this).open());
+      return true;
+    } });
+    this.addCommand({ id: "reports", name: "Reports", callback: () => this.unlocked(() => new ReportsModal(this.app, this).open()) });
     this.addCommand({ id: "bank-file", name: "Check against the bank's file", callback: () => this.unlocked(() => new CsvModal(this.app, this).open()) });
     this.addCommand({ id: "weekly", name: "Weekly money check", callback: () => this.unlocked(() => new WeeklyModal(this.app, this).open()) });
     this.addCommand({ id: "search", name: "Search entries", callback: () => this.unlocked(() => new SearchModal(this.app, this).open()) });

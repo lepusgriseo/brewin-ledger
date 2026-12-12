@@ -6,6 +6,8 @@ import { isISO, isMonth } from "./dates";
 import { Account, GROUPS, OWNERS, Owner } from "./ledger";
 import { Bill, BillKind, everyText, parseEvery, slug } from "./bills";
 import { Goal } from "./goals";
+import { readAgreed } from "./reconcile";
+import { Payslip, netOf } from "./payslip";
 import { asNumber, plainMoney, toPence } from "./money";
 
 export type FM = Record<string, unknown>;
@@ -49,6 +51,7 @@ export function accountFrom(path: string, name: string, fm: FM): Account {
     spendable: fm.spendable === undefined || fm.spendable === null ? g === "Current" || g === "Credit card" : yes(fm.spendable),
     closed: yes(fm.closed),
     checked: iso(fm.checked),
+    agreed: readAgreed(fm.agreed),
     potOf: plain(fm["pot of"]) || null,
     card: cardFrom(g, fm),
     payment: ["Loan", "Mortgage"].includes(g) ? toPence(fm.payment) : null,
@@ -183,3 +186,20 @@ export function merge(fm: FM, next: FM): void {
 }
 /** A new note's properties, without the empty ones. */
 export const filled = (fm: FM): FM => Object.fromEntries(Object.entries(fm).filter(([, v]) => v !== null && v !== undefined && v !== ""));
+
+// Payslips
+
+export function payslipFrom(path: string, fm: FM): { slip: Payslip | null; why: string | null } {
+  const date = iso(fm.date);
+  const gross = toPence(fm.gross);
+  if (!date || gross === null) return { slip: null, why: "a payslip needs its date and gross pay" };
+  const p = (k: string) => toPence(fm[k]) ?? 0;
+  const parts = { gross, tax: p("tax"), ni: p("national insurance"), pension: p("pension"), studentLoan: p("student loan"), other: p("other deductions") };
+  const net = toPence(fm.net);
+  return { why: null, slip: { path, date, employer: plain(fm.employer), ...parts, net: net ?? netOf(parts), entry: plain(fm.entry) || null } };
+}
+export const payslipFm = (s: Omit<Payslip, "path">): FM => ({
+  type: "ledger-payslip", date: s.date, employer: s.employer || null, gross: asNumber(s.gross), tax: asNumber(s.tax),
+  "national insurance": asNumber(s.ni), pension: s.pension ? asNumber(s.pension) : null, "student loan": s.studentLoan ? asNumber(s.studentLoan) : null,
+  "other deductions": s.other ? asNumber(s.other) : null, net: asNumber(s.net), entry: s.entry,
+});

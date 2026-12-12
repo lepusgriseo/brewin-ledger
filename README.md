@@ -18,6 +18,8 @@ It only records. It never moves real money.
 - **Nothing spent today:** one tap, and a day with no spending still counts as logged.
 - [**Check against the bank's file**](#check-against-the-banks-file): what's missing or different, read on the
   device.
+- [**Check against a statement**](#check-against-a-statement): tick entries off until they add up, then agree it.
+- [**Payslips**](#payslips): gross pay, tax, National Insurance and pension, with the PDF and tax-year totals.
 
 **See**
 - [**Month**](#month): what's left to spend, and each category against its budget, with a warning when one is
@@ -32,6 +34,8 @@ It only records. It never moves real money.
 - [**Lent and borrowed**](#lent-and-borrowed) money, and settling it.
 - [**Ahead**](#ahead): the next 12 months, what your savings will earn, and a warning when an account runs short
   before pay day.
+- [**Reports**](#reports): the month in review, the year by category, and trends for a category or a payee.
+- [**Export**](#export) a range of entries and their receipts as a .zip.
 - [**Search**](#search) every entry, in every month, and change several at once.
 - [**Tags**](#tags) for a trip or a house move, with a total and a budget.
 - [**Weekly money check**](#weekly-money-check): about two minutes on a Sunday.
@@ -249,7 +253,7 @@ saved more" without changing anything.
 <details><summary>More</summary>
 
 - **Savings and pots:** what each will hold in a year, with the regular transfers in and the interest at today's
-  rate.
+  rate. They're marked in their own colour and underlined, here and in each month's *Moved to savings* line.
 - **Card payments** still to come, from the last statement and the next one so far.
 - **Running short:** an account you spend from that will dip below zero before pay comes in, with the bills still
   to come and an ordinary week's spending, is flagged on the Month tab with *Move money*.
@@ -299,6 +303,68 @@ differs and what's only in the Ledger. Only what you tick is added or changed.
   sort.
 - Moves between an account and its own pots are left out: the bank never sees them.
 - Open an account and choose *Check a bank file*, or use the command.
+
+</details>
+
+### Check against a statement
+
+Open an account and choose *Check against a statement*: type the day it ends and its closing balance, then tick
+the entries it shows.
+
+<details><summary>More</summary>
+
+- It starts the day after the last statement you agreed, from that statement's balance.
+- Once the ticked entries bring it to the closing balance, *Agree* saves the day and the balance on the account.
+- After that, changing the date, amount or account of an entry on or before that day, or deleting one, asks
+  first: the statement wouldn't add up any more. Its name, category and note can change freely.
+- Moves between an account and its own pots are left out, as the bank never sees them.
+
+</details>
+
+### Payslips
+
+Add a payslip from *Reports → Pay*, or the command: paid on, gross pay, income tax, National Insurance, pension,
+and anything else taken off.
+
+<details><summary>More</summary>
+
+- Take-home is worked out, and anything that doesn't add up is pointed out.
+- It's matched to the pay of that amount within four days. Not logged yet, it can be added as income.
+- The PDF is kept with that pay, like a receipt: renamed with it, and encrypted with the rest when the Ledger is.
+- *Pay* shows the tax year (6 April to 5 April) added up, each deduction as a share of gross, to check against
+  your P60.
+
+</details>
+
+### Reports
+
+The chart button at the top, or the command. Worked out when you open it, and never saved to a note.
+
+<details><summary>More</summary>
+
+- **Month:** came in, spent and kept against the month before, the savings rate, the categories that changed most
+  against the three months before, the five biggest costs, and regular payments that now cost more. *Month in
+  review* on the Month tab opens the month you're looking at.
+- **Year:** a calendar or tax year, each month's spending as a bar with what came in across it, and each category
+  with its monthly average and the change on the year before. Averages count from the month you started.
+- **Trends:** one category or payee over 12 or 24 months: its average, highest month, the last three months
+  against the three before, and its entries a tap away. *Trend* on a category, or the trend button on an entry,
+  opens it.
+
+</details>
+
+### Export
+
+*Export entries* in Reports, or the command: pick the dates and an account, and you get a .zip of `entries.csv`
+and a `receipts` folder.
+
+<details><summary>More</summary>
+
+- The CSV opens in a spreadsheet: amounts as numbers, text that looks like a formula kept as text.
+- Receipts are named after their entry, even from an encrypted Ledger.
+- **The copy isn't encrypted.** The window says so before you export. Keep it out of synced folders and delete
+  it when you're done.
+- On a phone it goes to the share sheet.
 
 </details>
 
@@ -380,9 +446,13 @@ of it: `node brewin-ledger-open.cjs <Ledger folder or backup> <new folder>`.
 
 ## Settings
 
-The folder, a note that new ones link up to, the currency, whether bills post themselves, a habit to tick, the
-needs/wants/kept split, the ISA and deposit protection limits, the What you own line, the password (with how
-soon it locks, and a test of the recovery code), and on a computer a test of the latest backup.
+In pages. **General:** the folder, a note that new ones link up to, the currency, whether bills post themselves,
+the budget, the phone shortcut, a habit to tick, the password (with how soon it locks, and a test of the recovery
+code), and on a computer a test of the latest backup.
+
+**Features**, each with a switch, so anything you don't use can go: goals, needs/wants/kept (with its shares),
+spending pace, running short, looks like a bill, ISA allowance (with its limits), deposit protection (with its
+limit), receipts, payslips, and What you own (off at first). Off only hides it: the notes stay as they are.
 
 ---
 
@@ -400,6 +470,7 @@ All in one folder (`Ledger` by default).
 | `Accounts/*.md` | one per account or pot: bank, group, owner, opening balance and date, or typed values |
 | `Bills/*.md` | one per bill, income or regular transfer |
 | `Goals/*.md` | target, date and the accounts that count |
+| `Payslips/*.md` | date, employer, gross, tax, national insurance, pension, student loan, other deductions, net, and the ID of its pay |
 | `Receipts/*` | pictures and PDFs |
 | `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over*, *Needs and wants* and *Not bills* |
 | `Planned.md` | one-off costs still to come |
@@ -407,7 +478,7 @@ All in one folder (`Ledger` by default).
 A month's table is `| Date | Amount | What | Category | Account | For | Note | ID | Receipt |`. Spending is
 negative. The parts of a split purchase share an ID stem: `abc~1`, `abc~2`. A day with nothing spent is an entry
 of `0.00` in the category *Nothing spent*. A transfer has `From → To` as its account. A pot has `pot of: "[[ISA]]"`. Accounts may also have `rates`, `statement day`, `payment day`,
-`pays from`, `payment`, `units`, `paid in`, `isa` and `licence`; bills `set aside`, `renews` and `trial`; goals
+`pays from`, `payment`, `units`, `paid in`, `isa`, `licence` and `agreed` (each statement's last day and balance); bills `set aside`, `renews` and `trial`; goals
 `months`, `order` and `done`. A row that can't be read is
 left as written and listed under *Needs a look*.
 
@@ -428,7 +499,8 @@ writes nothing into the note.
 
 Open the Ledger · Add an entry · Nothing spent today · Search entries · Weekly money check · Check against the bank's
 file · Add an account · Add a pot to an account · Move money between accounts · Settle up with the joint account ·
-Plan a cost · Test the latest backup · Lock the Ledger · Undo the last change
+Plan a cost · Reports · Add a payslip · Export entries and receipts · Check an account against a statement · Test the
+latest backup · Lock the Ledger · Undo the last change
 
 ### Network use
 
