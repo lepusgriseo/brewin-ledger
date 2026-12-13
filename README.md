@@ -191,8 +191,11 @@ Your accounts by bank, net worth over time, and when you'll reach your goals.
 <details><summary>More</summary>
 
 - **By bank or by kind:** accounts are listed under their bank, A to Z, each bank with its total, so they're
-  easy to check against the bank's app. Each row then says its kind. *By kind* lists them under Current, Savings
-  and so on instead. The choice is kept on each device.
+  easy to check against the bank's app. Inside a bank, a line and a small heading split them by kind. *By kind*
+  lists them under Current, Savings and so on instead, with a line between kinds. The choice is kept on each device.
+- **A colour for each bank:** tap a bank's name to give it one of eight colours from your theme, or none. It shows
+  as a bar down the bank's side, and *By kind* puts it beside the bank's name on each account. Colours are kept in
+  `Banks.md`, so they're the same on every device.
 - **Pots** split an account into parts, each with its own balance: an ISA with a holiday pot. The account shows
   them added up.
   - Filling a pot moves money out of its account's own balance. Closing one puts it back.
@@ -567,6 +570,7 @@ All in one folder (`Ledger` by default).
 | `Metals/Lots/*.md` | one per purchase of metal: date, metal, form, product, quantity, weight and unit, fineness, paid, VAT, dealer, storage, CGT, invoices, and the ID of its payment |
 | `Metals/Sales/*.md` | one per lot a sale drew from: the sale's ID, the lot, quantity, received, fees, buyer, and the ID of the move its money came in by |
 | `Metals/Presets.md` | your own metal presets, as a table |
+| `Banks.md` | a colour for each bank, as a table: `\| Bank \| Colour \|` |
 | `Receipts/*` | pictures and PDFs |
 | `Budget.md` | monthly amounts by category, yours and the joint account's, then *Other months*, *Tags*, *Carry over*, *Needs and wants* and *Not bills* |
 | `Planned.md` | one-off costs still to come |

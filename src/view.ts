@@ -1,15 +1,16 @@
 // The Ledger: Month (what's left, where it went, every entry), Bills, Worth (accounts and goals) and
 // Ahead (the next twelve months).
 
-import { ItemView, Notice, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
+import { ItemView, Menu, Notice, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
-import { Account, CategoryLine, GROUPS, byBank, OWNER_LABEL, PERSON, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
+import { Account, CategoryLine, GROUPS, byBank, kindRuns, NO_BANK, OWNER_LABEL, PERSON, Side, balance, isNoSpend, loggedOn, canSplit, effect, findAccount, incomeNames, isSetUp, monthSummary, netWorth, potsOf, toSettle, whole, worthOverTime } from "./ledger";
 import { Bill, BillKind, CHECK_NOTE, due, everyLabel, monthly, nextDate, posting, priceChange, repeatOf, upcoming, yearly } from "./bills";
 import { billFm } from "./records";
 import { averageMonths, billsToCome, lookAhead } from "./forecast";
 import { Goal, goalProgress, monthlySpending, sortGoals, targetOf } from "./goals";
 import { Row, mainOf, same, subOf } from "./table";
 import { Data } from "./store";
+import { BANK_COLOURS, BankColour, colourOf } from "./bankColours";
 import { money, pounds } from "./money";
 import { addDays, addMonths, dayLabel, daysBetween, isMonth, monthEnd, monthName, monthOf, monthShort, niceDate, todayISO, weekStart } from "./dates";
 import { lineChart, stackBar, stepChart } from "./charts";
@@ -953,15 +954,37 @@ export class LedgerView extends ItemView {
     const open = d.accounts.filter((a) => !a.closed && !(a.potOf && findAccount(d.ix, a.potOf)?.closed === false));
     if (!open.length) acc.createDiv({ cls: C("muted"), text: "No accounts yet." });
     const mine = open.filter((a) => a.owner === "me" && a.group !== PERSON);
-    const sets = by === "bank"
-      ? byBank(mine).map((g) => ({ name: g.bank, list: g.accounts }))
-      : [...new Set([...GROUPS, ...mine.map((a) => a.group)])].map((g) => ({ name: g, list: mine.filter((a) => a.group === g) })).filter((g) => g.list.length);
-    for (const { name, list } of sets) {
-      const h = acc.createDiv({ cls: C("day") });
-      h.createSpan({ text: name });
+    const sum = (list: Account[]) => {
       const known = list.map((a) => whole(a, d.accounts, d.rows, today)).filter((b): b is number => b !== null);
-      h.createSpan({ cls: C("num"), text: known.length ? this.cur(known.reduce((s, b) => s + b, 0)) : "–" });
-      for (const a of list) this.accountRow(acc, a, d, today, by === "bank");
+      return known.length ? this.cur(known.reduce((s, b) => s + b, 0)) : "–";
+    };
+    if (by === "bank") {
+      // Each bank a block with its colour down the side; inside, a line where the kind changes.
+      for (const g of byBank(mine)) {
+        const colour = g.bank === NO_BANK ? null : colourOf(d.bankColours, g.bank);
+        const block = acc.createDiv({ cls: [C("bank"), ...(colour ? [C(`bank-${colour}`)] : [])] });
+        const h = block.createDiv({ cls: [C("day"), C("bank-head")] });
+        const total = sum(g.accounts);
+        h.createSpan({ cls: C("bank-name"), text: g.bank });
+        h.createSpan({ cls: C("num"), text: total });
+        if (g.bank !== NO_BANK) {
+          setIcon(h.createSpan({ cls: C("bank-pick") }), "palette");
+          tappable(h, `${g.bank}, ${total}${colour ? `, ${colour}` : ""}. Choose its colour`, () => this.pickColour(h, g.bank, colour));
+        }
+        for (const run of kindRuns(g.accounts)) {
+          block.createDiv({ cls: C("kind"), text: run.kind });
+          for (const a of run.accounts) this.accountRow(block, a, d, today, true);
+        }
+      }
+    } else {
+      const kinds = [...new Set([...GROUPS, ...mine.map((a) => a.group)])].map((g) => ({ name: g, list: mine.filter((a) => a.group === g) })).filter((g) => g.list.length);
+      for (const { name, list } of kinds) {
+        const block = acc.createDiv({ cls: C("bank") });
+        const h = block.createDiv({ cls: C("day") });
+        h.createSpan({ text: name });
+        h.createSpan({ cls: C("num"), text: sum(list) });
+        for (const a of list) this.accountRow(block, a, d, today);
+      }
     }
     this.drawPeople(left, d, today, open.filter((a) => a.owner === "me" && a.group === PERSON));
     this.drawIsa(left, d, today);
@@ -1009,15 +1032,35 @@ export class LedgerView extends ItemView {
     if (s.firstShort) return s.covers ? `covers ${s.covers} renewal${s.covers === 1 ? "" : "s"}, then ${this.cur(s.firstShort.short)} short` : `${this.cur(s.firstShort.short)} short on ${niceDate(s.firstShort.date, today)}`;
     return `covers ${s.covers === 1 ? "the next renewal" : `${s.covers} renewals`}, to ${niceDate(s.uses.filter((u) => u.change < 0).pop()!.date, today)}`;
   }
-  /** One account, with its pots under it. Under a bank's heading it says its kind rather than its bank. */
+  /** A menu of colours for a bank, opened from its heading. */
+  private pickColour(at: HTMLElement, bank: string, now: BankColour | null): void {
+    const menu = new Menu();
+    const swatch = (c: BankColour | null, text: string) => {
+      const f = activeDocument.createDocumentFragment();
+      f.createSpan({ cls: [C("swatch"), ...(c ? [C(`bank-${c}`)] : [])] });
+      f.createSpan({ text });
+      return f;
+    };
+    const set = (c: BankColour | null) => () => {
+      this.plugin.store.setBankColour(bank, c).catch((e: unknown) => new Notice(`Couldn't save the colour: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    for (const c of BANK_COLOURS) menu.addItem((i) => i.setTitle(swatch(c, c[0].toUpperCase() + c.slice(1))).setChecked(c === now).onClick(set(c)));
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle(swatch(null, "No colour")).setChecked(now === null).onClick(set(null)));
+    const r = at.getBoundingClientRect();
+    menu.showAtPosition({ x: r.left, y: r.bottom });
+  }
+  /** One account, with its pots under it. Under a bank's heading the kind's line above says its kind. */
   private accountRow(parent: HTMLElement, a: Account, d: Data, today: string, underBank = false): void {
-    const r = parent.createDiv({ cls: C("entry") });
+    // The bar only where the row names its bank, so the colour never stands alone.
+    const colour = underBank || a.owner !== "me" || a.group === PERSON ? null : colourOf(d.bankColours, a.bank);
+    const r = parent.createDiv({ cls: [C("entry"), ...(colour ? [C("banked"), C(`bank-${colour}`)] : [])] });
     const m = r.createDiv({ cls: C("grow") });
     m.createDiv({ cls: C("entry-what"), text: potLabel(a) });
     const b = whole(a, d.accounts, d.rows, today);
     const last = a.typed ? a.values[a.values.length - 1]?.date : (a.checked ?? a.openingDate);
     const age = last ? daysBetween(last, today) : 0;
-    m.createDiv({ cls: C("muted"), text: [underBank ? a.group : a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], a.metals ? this.metalsWords(d) : b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
+    m.createDiv({ cls: C("muted"), text: [underBank ? "" : a.owner === "me" ? a.bank : OWNER_LABEL[a.owner], a.metals ? this.metalsWords(d) : b === null ? "needs a balance" : `${a.typed ? "typed" : "checked"} ${age ? `${age} day${age === 1 ? "" : "s"} ago` : "today"}`, b !== null && isCredit(a) && !a.closed ? this.creditWords(a, d, today) : ""].filter(Boolean).join(" · ") });
     r.createDiv({ cls: C("num"), text: b === null ? "–" : this.cur(b) });
     tappable(r, `${a.name}${b === null ? "" : `, ${this.cur(b)}`}`, () => new AccountModal(this.app, this.plugin, a).open());
     const pots = potsOf(a, d.accounts).filter((x) => !x.closed || balance(x, d.rows, today));

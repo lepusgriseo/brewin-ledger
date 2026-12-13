@@ -13,6 +13,7 @@ import { Disposal, Lot, MetalProblems, checkDisposal, checkLot, disposalsOf, met
 import { disposalFm, disposalFrom, disposalName, invoiceNamed, lotFm, lotFrom, lotName } from "./metalRecords";
 import { Spot, heldValue } from "./metalHoldings";
 import { PRESETS_NOTE, Preset, readPresets, withPreset, withoutPreset } from "./metalPresets";
+import { BANKS_NOTE, BankColour, readBankColours, withBankColour } from "./bankColours";
 import { FM, accountFm, accountFrom, billFrom, filled, goalFrom, merge, payslipFrom } from "./records";
 import { Category, Entry, Planned, Problem, Row, addEntry, entryLine, addPlanned, appendEntry, changeEntry, dedupe, joinNotes, newMonthText, plannedLine, readBudget, readMonth, readPlanned, recategorise, replaceLine, same, writeBudget } from "./table";
 import { Payee, payees } from "./payees";
@@ -50,6 +51,8 @@ export interface Data {
   disposals: Disposal[];
   /** Your own metal product presets (the built-in ones aren't notes). */
   presets: Preset[];
+  /** Your colour for each bank, by its name in lower case. */
+  bankColours: Map<string, BankColour>;
   cats: Category[];
   /** Budgets from before a change, and for one month only. */
   other: OtherBudget[];
@@ -535,6 +538,7 @@ export class LedgerStore {
     const lots: Lot[] = [];
     const disposals: Disposal[] = [];
     let presets: Preset[] = [];
+    let bankColours = new Map<string, BankColour>();
     const problems: Problem[] = [];
     let cats: Category[] = [];
     let other: OtherBudget[] = [];
@@ -559,6 +563,7 @@ export class LedgerStore {
         notBills = readNotBills(text);
       }
       else if (rel === PRESETS_NOTE) presets = readPresets(text);
+      else if (rel === BANKS_NOTE) bankColours = readBankColours(text);
       else if (rel === "Planned.md") {
         const r = readPlanned(path, text);
         planned = r.planned;
@@ -608,7 +613,7 @@ export class LedgerStore {
     }
     const named = new Set([...rows, ...d.extra].flatMap((x) => x.receipts ?? []).concat(lots.flatMap((l) => l.invoices), this.held).map((n) => n.toLowerCase()));
     const unfiled = this.filing ? [] : this.receipts.files().map((f) => f.name).filter((n) => !named.has(n.toLowerCase()));
-    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, lots, disposals, presets, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
+    this.memo = { loose: unfiled, accounts, ix, rows, bills, goals, payslips, lots, disposals, presets, bankColours, cats, other, tagBudgets, carry, needs, notBills, planned, payees: payees(rows), problems, extra: d.extra, waiting: this.waiting, moves: this.moves.map((m) => m.s) };
     return this.memo;
   }
 
@@ -1050,6 +1055,11 @@ export class LedgerStore {
     const paid = lot.payment ? d.rows.find((r) => r.id === lot.payment) : undefined;
     if (paid) await this.edit(paid.path, label, (t) => changeEntry(t, paid, null));
     await this.dropReceipts(lot.invoices);
+    this.notify();
+  }
+  /** Gives a bank a colour, or takes it off (null). */
+  async setBankColour(bank: string, colour: BankColour | null): Promise<void> {
+    await this.edit(`${this.folder}/${BANKS_NOTE}`, colour ? `make ${bank} ${colour}` : `take the colour off ${bank}`, (t) => withBankColour(t, bank, colour), this.pageText("Banks", "A colour for each bank, shown in Worth. Tap a bank's name there to change it."));
     this.notify();
   }
   /** Saves one of your own presets, in place of any with the same product name. */

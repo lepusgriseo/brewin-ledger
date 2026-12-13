@@ -176,6 +176,17 @@ export function byBank(accounts: Account[]): { bank: string; accounts: Account[]
   return [...out.values()].sort((x, y) => (x.bank === NO_BANK ? 1 : 0) - (y.bank === NO_BANK ? 1 : 0) || x.bank.localeCompare(y.bank, undefined, { sensitivity: "base" }));
 }
 
+/** A list of accounts split where the kind changes, in the order given (byBank already sorts by kind). */
+export function kindRuns(accounts: Account[]): { kind: string; accounts: Account[] }[] {
+  const out: { kind: string; accounts: Account[] }[] = [];
+  for (const a of accounts) {
+    const last = out[out.length - 1];
+    if (last && last.kind === a.group) last.accounts.push(a);
+    else out.push({ kind: a.group, accounts: [a] });
+  }
+  return out;
+}
+
 export const potsOf = (a: Account, list: Iterable<Account>): Account[] => [...list].filter((x) => x.potOf && same(x.potOf, a.name)).sort((x, y) => x.name.localeCompare(y.name));
 /** What its pots hold together. */
 export const inPots = (a: Account, list: Iterable<Account>, rows: Row[], on: string): number => potsOf(a, list).reduce((s, p) => s + (balance(p, rows, on) ?? 0), 0);

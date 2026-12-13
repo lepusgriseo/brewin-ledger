@@ -93,8 +93,28 @@
 .brewin-ledger-entry { display: flex; align-items: center; gap: 10px; padding: 6px; margin: 0 -6px; }
 .brewin-ledger-entry-what { overflow-wrap: anywhere; }
 .brewin-ledger-nums { display: grid; justify-items: end; gap: 1px; }
+/* Worth: a block per bank (or kind), a line between blocks, a bar in the bank's colour, a line where the kind changes. */
+.brewin-ledger-bank { display: grid; gap: 2px; padding-left: 8px; border-left: 4px solid var(--brewin-ledger-bank, transparent); min-width: 0; }
+.brewin-ledger-bank + .brewin-ledger-bank { margin-top: 6px; padding-top: 2px; border-top: 1px solid var(--background-modifier-border); }
+.brewin-ledger-bank-head { align-items: center; }
+.brewin-ledger-bank-name { flex: 1; min-width: 0; font-weight: 600; color: var(--text-normal); overflow-wrap: anywhere; }
+.brewin-ledger-bank-pick { display: flex; color: var(--text-faint); }
+.brewin-ledger-bank-pick svg { width: 14px; height: 14px; }
+.brewin-ledger-kind { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--background-modifier-border); color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.brewin-ledger-bank-head + .brewin-ledger-kind { border-top: none; margin-top: 0; }
+.brewin-ledger-entry.brewin-ledger-banked { box-shadow: inset 3px 0 0 var(--brewin-ledger-bank); }
+.brewin-ledger-swatch { display: inline-block; flex: 0 0 auto; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; vertical-align: middle; background: var(--brewin-ledger-bank, transparent); border: 1px solid var(--background-modifier-border); }
+.brewin-ledger-bank-red { --brewin-ledger-bank: var(--color-red); }
+.brewin-ledger-bank-orange { --brewin-ledger-bank: var(--color-orange); }
+.brewin-ledger-bank-yellow { --brewin-ledger-bank: var(--color-yellow); }
+.brewin-ledger-bank-green { --brewin-ledger-bank: var(--color-green); }
+.brewin-ledger-bank-cyan { --brewin-ledger-bank: var(--color-cyan); }
+.brewin-ledger-bank-blue { --brewin-ledger-bank: var(--color-blue); }
+.brewin-ledger-bank-purple { --brewin-ledger-bank: var(--color-purple); }
+.brewin-ledger-bank-pink { --brewin-ledger-bank: var(--color-pink); }
 .brewin-ledger-pots { margin-left: 8px; padding-left: 10px; border-left: 2px solid var(--background-modifier-border); }
 @media (hover: hover) {
+  .brewin-ledger-bank-head.brewin-ledger-tap:hover { color: var(--text-normal); }
   .brewin-ledger-cat.brewin-ledger-tap:hover, .brewin-ledger-entry.brewin-ledger-tap:hover { background: var(--background-modifier-hover); }
 }
 
@@ -225,7 +245,7 @@ body.is-phone .brewin-ledger-window .brewin-ledger-field input,
 body.is-phone .brewin-ledger-window .brewin-ledger-field select { height: 44px; font-size: 16px; }
 body.is-phone .brewin-ledger-window textarea.brewin-ledger-raw { font-size: 16px; }
 body.is-phone .brewin-ledger-window input.brewin-ledger-search { height: 44px; font-size: 16px; }
-body.is-phone .brewin-ledger-entry, body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-ahead > summary, body.is-phone .brewin-ledger details > summary { min-height: 44px; }
+body.is-phone .brewin-ledger-bank-head, body.is-phone .brewin-ledger-entry, body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-ahead > summary, body.is-phone .brewin-ledger details > summary { min-height: 44px; }
 body.is-phone .brewin-ledger-check, body.is-phone .brewin-ledger-search-window .brewin-ledger-entry { --checkbox-size: 24px; }
 body.is-phone .brewin-ledger-nav-title { min-width: 0; flex: 1; }
 body.is-phone .brewin-ledger-window .brewin-ledger-save { flex: 1 1 100%; order: 9; }

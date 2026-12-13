@@ -1,7 +1,7 @@
 {
   "id": "brewin-ledger",
   "name": "Brewin Ledger",
-  "version": "1.17.2",
+  "version": "1.18.0",
   "minAppVersion": "1.13.0",
   "description": "Track your money by hand: spending against a budget, bills that post themselves, a joint account, net worth, precious metals and the months ahead. Plain notes, encrypted if you like.",
   "author": "lepusalbus",
