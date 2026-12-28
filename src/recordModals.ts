@@ -545,9 +545,9 @@ export class GoalModal extends LedgerModal {
     months.addEventListener("input", showHint);
     showHint();
     const by = textField(form, "By (optional)", g?.by?.slice(0, 7) ?? "", { type: "month", placeholder: "YYYY-MM" });
-    el.createDiv({ cls: C("field-label"), text: "Saved in" });
     const paused = g ? checkField(el, "Paused", !g.active && !g.done, "Not in the months ahead until you start it again.") : null;
     const finished = g ? checkField(el, "Finished", !!g.done, g.done ? `Since ${niceDate(g.done, today)}.` : "Kept, under Finished.") : null;
+    el.createDiv({ cls: C("field-label"), text: "Saved in" });
     const boxes = d.accounts.filter((a) => a.owner === "me" && (!a.closed || g?.accounts.some((n) => same(n, a.name)))).map((a) => ({ a, box: checkField(el, potLabel(a), !!g?.accounts.some((n) => same(n, a.name)), potsOf(a, d.accounts).length ? "With all its pots." : "") }));
     this.foot(
       {

@@ -5,6 +5,7 @@ import { App, Modal, Notice, setIcon } from "obsidian";
 import { Account, GROUPS } from "./ledger";
 import { Category, mainOf, same } from "./table";
 import { toPence } from "./money";
+import { MoreItem, moreBtn } from "./bar";
 
 export const C = (s: string): string => `brewin-ledger-${s}`;
 
@@ -163,9 +164,10 @@ export class LedgerModal extends Modal {
     openWindows.delete(this);
     this.contentEl.empty();
   }
-  /** The buttons at the bottom: anything destructive on the left, Save on the right. */
-  protected foot(save: { text: string; act: () => Promise<boolean | void> }, del?: { text: string; act: () => Promise<void>; ask?: string }): HTMLElement {
+  /** The buttons at the bottom: ⋯ and anything destructive on the left, Save on the right. */
+  protected foot(save: { text: string; act: () => Promise<boolean | void> }, del?: { text: string; act: () => Promise<void>; ask?: string }, more: MoreItem[] = []): HTMLElement {
     const foot = this.contentEl.createDiv({ cls: C("foot") });
+    if (more.length) moreBtn(foot, "More", () => more, C("foot-more"));
     if (del) button(foot, del.text, { icon: "trash-2", cls: C("danger"), on: () => void (del.ask ? sure(this.app, del.ask).then((yes) => (yes ? this.run(del.act) : undefined)) : this.run(del.act)) });
     foot.createDiv({ cls: C("grow") });
     this.go = button(foot, save.text, { cta: true, cls: C("save"), on: () => void this.run(save.act) });
@@ -196,7 +198,7 @@ export function readMoney(i: HTMLInputElement, what = "an amount", allowEmpty = 
 }
 
 /** Asks before something is deleted. True: go ahead. */
-export function sure(app: App, question: string, detail = "You can undo it from the Ledger's undo button.", yes = "Delete"): Promise<boolean> {
+export function sure(app: App, question: string, detail = "You can undo it from the Ledger's ⋯ menu.", yes = "Delete"): Promise<boolean> {
   return new Promise((done) => new SureModal(app, question, detail, yes, done).open());
 }
 class SureModal extends LedgerModal {

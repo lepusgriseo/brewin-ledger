@@ -16,6 +16,7 @@ import { newId, safeName } from "./store";
 import { isToSort, usualAccount, withoutSort } from "./sealed";
 import type { Attach } from "./receipts";
 import { ReceiptBox } from "./receiptUi";
+import { MoreItem } from "./bar";
 import { C, LedgerModal, accountOptions, button, categoryOptions, checkField, chip, iconButton, readMoney, segments, selectField, textField } from "./ui";
 import { Part, leftOver, partsOf, splitBase, splitEntries } from "./split";
 import { recentTags, tagsIn, withTag } from "./tags";
@@ -405,6 +406,15 @@ export class EntryModal extends LedgerModal {
     };
     const waiting = this.pre.waiting;
     let sure = false;
+    const again = r && !r.id.startsWith("bill-") && !same(r.category, ADJUSTMENT) && r.for !== "settle" ? r : null;
+    const others: MoreItem[] = again ? [{ title: "Log again", icon: "copy-plus", run: () => {
+      this.close();
+      new EntryModal(this.app, this.plugin, null, { amount: this.parts.length > 1 ? undefined : Math.abs(again.amount), what: again.what, category: this.parts.length > 1 ? undefined : again.category, account: again.account, to: again.to ?? undefined, move: !!again.to, note: again.note && !isToSort(again.note) && again.note !== CHECK_NOTE ? again.note : undefined, mode: again.amount > 0 && !again.to ? "in" : "out", forJoint: again.for.startsWith("joint") }).open();
+    } }] : [];
+    if (again && again.what.trim() && !again.to) others.push({ title: `${again.what} over time`, icon: "trending-up", run: () => {
+      this.close();
+      new ReportsModal(this.app, this.plugin, "trends", { kind: "payee", name: again.what.trim() }).open();
+    } });
     const foot = this.foot({ text: "Save", act: save }, r && this.parts.length > 1 ? { text: "Delete", ask: `Delete all ${this.parts.length} parts of ${r.what}?`, act: () => store.saveSplit(this.parts, []) } : r ? { text: "Delete", act: async () => {
       const hit = store.agreedFor(r);
       if (hit && !this.pastAgreed) {
@@ -418,17 +428,7 @@ export class EntryModal extends LedgerModal {
         throw new Error("This can't be undone. Press Delete again to throw it away.");
       }
       await store.dropMove(waiting);
-    } } : undefined);
-    if (r && !r.id.startsWith("bill-") && !same(r.category, ADJUSTMENT) && r.for !== "settle") {
-      foot.insertBefore(button(foot, "Log again", { icon: "copy-plus", on: () => {
-        this.close();
-        new EntryModal(this.app, this.plugin, null, { amount: this.parts.length > 1 ? undefined : Math.abs(r.amount), what: r.what, category: this.parts.length > 1 ? undefined : r.category, account: r.account, to: r.to ?? undefined, move: !!r.to, note: r.note && !isToSort(r.note) && r.note !== CHECK_NOTE ? r.note : undefined, mode: r.amount > 0 && !r.to ? "in" : "out", forJoint: r.for.startsWith("joint") }).open();
-      } }), foot.querySelector(`.${C("grow")}`));
-      if (r.what.trim() && !r.to) foot.insertBefore(iconButton(foot, "trending-up", `${r.what} over time`, () => {
-        this.close();
-        new ReportsModal(this.app, this.plugin, "trends", { kind: "payee", name: r.what.trim() }).open();
-      }), foot.querySelector(`.${C("grow")}`));
-    }
+    } } : undefined, others);
     if (!r && !waiting) {
       const more = button(foot, "Save and add another", {
         on: () => void this.run(async () => {

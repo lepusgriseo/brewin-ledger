@@ -1,6 +1,6 @@
 {
   "name": "brewin-ledger",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Track your money in Obsidian: spending, bills, net worth, goals and the months ahead",
   "main": "main.js",
   "type": "module",

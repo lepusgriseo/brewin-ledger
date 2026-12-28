@@ -46,7 +46,7 @@ It only records. It never moves real money.
 **Share and protect**
 - [**Joint money**](#joint-money), kept apart from yours.
 - [**A password**](#a-password), if you want one.
-- **Undo** for every change, deleted bills, goals and accounts included. It asks before deleting them.
+- **Undo**, under ⋯ at the top, for every change, deleted bills, goals and accounts included. It asks before deleting them.
 
 ## Installing
 
@@ -77,7 +77,7 @@ Amount, what, Save. Someone you've paid before brings their category and account
 
 - **Favourites:** something bought often for the same amount shows as a chip, *Flat white · £3.20*. One tap logs
   it for today.
-- **Log again** on any entry opens a new one filled in like it, dated today.
+- **Log again**, under ⋯ on any entry, opens a new one filled in like it, dated today.
 - **Split** a purchase between categories: the parts must add up to the total. Each part is its own entry, and
   opening any of them shows the whole purchase.
 - **＋ New category…** at the end of the category list adds one without leaving the window. `Food / Takeaway`
@@ -164,7 +164,7 @@ A budget for each category, and two ways to bend it: carry what's left over, or 
 - **Carries over**, in the budget window: what's left and what's overspent, only what's left, or only what's
   overspent goes into next month. It counts from the month it was turned on.
 - A month with something carried in says how much under its category.
-- **This month** on the Month tab sets budgets for that month alone. The usual figure is shown beside each one;
+- **Budget for (month) only**, under ⋯ beside Where it went, sets budgets for that month alone. The usual figure is shown beside each one;
   put it back to undo it.
 - Both are kept in `Budget.md`, under *Carry over* and *Other months*.
 
@@ -433,7 +433,7 @@ and anything else taken off.
 
 ### Reports
 
-The chart button at the top, or the command. Worked out when you open it, and never saved to a note.
+**Reports** under ⋯ at the top, or the command. Worked out when you open it, and never saved to a note.
 
 <details><summary>More</summary>
 

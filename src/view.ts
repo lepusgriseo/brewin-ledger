@@ -14,6 +14,7 @@ import { BANK_COLOURS, BankColour, colourOf } from "./bankColours";
 import { money, pounds } from "./money";
 import { addDays, addMonths, dayLabel, daysBetween, isMonth, monthEnd, monthName, monthOf, monthShort, niceDate, todayISO, weekStart } from "./dates";
 import { lineChart, stackBar, stepChart } from "./charts";
+import { MoreItem, addBtn, iconBtn, moreBtn, viewBar } from "./bar";
 import { C, button, chip, iconButton, meter, potLabel, segments, tappable } from "./ui";
 import { EntryModal } from "./entryModal";
 import { SettleModal } from "./settleModal";
@@ -22,6 +23,8 @@ import { LooseModal } from "./receiptUi";
 import { SearchModal } from "./searchModal";
 import { ReportsModal } from "./reportsModal";
 import { WeeklyModal } from "./weeklyModal";
+import { ReconcileModal } from "./reconcileModal";
+import { ExportModal } from "./exportModal";
 import { weeklyDue } from "./weekly";
 import { splitBase } from "./split";
 import { TagTotal, tagTotals } from "./tags";
@@ -126,15 +129,12 @@ export class LedgerView extends ItemView {
       drawLocked(root.createDiv({ cls: C("empty") }), this.plugin, true);
       return;
     }
-    const head = root.createDiv({ cls: C("head") });
-    head.createDiv({ cls: C("title"), text: "Ledger" });
-    const undo = store.undoLabel();
-    const u = iconButton(head, "undo-2", undo ? `Undo ${undo}` : "Nothing to undo", () => void this.plugin.undo());
-    u.disabled = !undo;
-    if (store.isOpen && store.started) iconButton(head, "search", "Search entries", () => new SearchModal(this.app, this.plugin).open());
-    if (store.isOpen && store.started) iconButton(head, "bar-chart-3", "Reports", () => new ReportsModal(this.app, this.plugin).open());
-    if (store.mode === "open") iconButton(head, "lock", "Lock the Ledger", () => this.plugin.lock());
-    button(head, "Add", { icon: "plus", cta: true, label: "Add to the ledger", on: () => this.plugin.quickAdd() });
+    const bar = viewBar(root, "Ledger");
+    const going = store.isOpen && store.started;
+    if (going) iconBtn(bar, "search", "Search entries", () => new SearchModal(this.app, this.plugin).open());
+    if (store.mode === "open") iconBtn(bar, "lock", "Lock the Ledger", () => this.plugin.lock());
+    if (going) moreBtn(bar, "More", () => this.moreItems());
+    addBtn(bar, "Add to the ledger", () => this.plugin.quickAdd());
     if (!store.ready) {
       root.createDiv({ cls: C("muted"), text: "Reading the notes…" });
       return;
@@ -164,6 +164,22 @@ export class LedgerView extends ItemView {
     root.scrollTop = scroll;
   }
 
+  /** What isn't done every day, behind the bar's ⋯. */
+  private moreItems(): MoreItem[] {
+    const { app, plugin } = this;
+    const undo = plugin.store.undoLabel();
+    const open = plugin.store.data().accounts.filter((a) => !a.closed);
+    return [
+      ...(undo ? [{ title: `Undo ${undo}`, icon: "undo-2", run: () => void plugin.undo() }] : []),
+      ...(open.length > 1 ? [{ title: "Move money", icon: "arrow-right-left", run: () => plugin.quickAdd({ move: true }) }] : []),
+      { title: "Reports", icon: "bar-chart-3", run: () => new ReportsModal(app, plugin).open() },
+      { title: "Weekly money check", icon: "calendar-check", run: () => new WeeklyModal(app, plugin).open() },
+      ...(open.length ? [{ title: "Check against a statement", icon: "list-checks", run: () => new ReconcileModal(app, plugin).open() }] : []),
+      { title: "Budget and categories", icon: "sliders-horizontal", run: () => new BudgetModal(app, plugin).open() },
+      { title: "Export", icon: "download", run: () => new ExportModal(app, plugin).open() },
+    ];
+  }
+
   private drawStart(root: HTMLElement): void {
     const c = root.createDiv({ cls: C("empty") });
     c.createDiv({ cls: C("card-title"), text: "Start your ledger" });
@@ -176,8 +192,11 @@ export class LedgerView extends ItemView {
   private drawAttention(body: HTMLElement, d: Data): void {
     const today = todayISO();
     const box = createDiv({ cls: [C("card"), C("attention")] });
-    const line = (text: string, act: string, on: () => void) => {
+    // Money running short or due comes first, whatever else is waiting.
+    const soon: HTMLElement[] = [];
+    const line = (text: string, act: string, on: () => void, urgent = false) => {
       const r = box.createDiv({ cls: C("row") });
+      if (urgent) soon.push(r);
       r.createDiv({ cls: C("grow"), text });
       button(r, act, { on });
     };
@@ -217,19 +236,19 @@ export class LedgerView extends ItemView {
     }
     const cardsDue = cardPayments(d.accounts, d.rows, today);
     for (const c of cardsDue.filter((x) => !x.estimate && x.date <= addDays(today, 7))) {
-      line(`Pay ${c.card.name}: ${this.cur(c.amount)} by ${niceDate(c.date, today)}.`, "Pay", () => new EntryModal(this.app, this.plugin, null, { move: true, account: c.from ?? undefined, to: c.card.name, amount: c.amount, what: "Card payment" }).open());
+      line(`Pay ${c.card.name}: ${this.cur(c.amount)} by ${niceDate(c.date, today)}.`, "Pay", () => new EntryModal(this.app, this.plugin, null, { move: true, account: c.from ?? undefined, to: c.card.name, amount: c.amount, what: "Card payment" }).open(), true);
     }
     for (const sf of this.plugin.settings.shortfallOn ? shortfalls(d.accounts, d.rows, d.bills, today, 35, cardsDue) : []) {
       const cover = potsCover(sf, d.accounts) ? ` Its pots hold ${this.cur(sf.inPots)}.` : "";
       const when = sf.payDay ? `, before pay on ${niceDate(sf.payDay, today)}` : "";
       line(`${sf.account.name} may run short: about ${this.cur(sf.low)} by ${niceDate(sf.on, today)}${when}, with bills still to come and about ${this.cur(sf.perDay)} a day of usual spending.${cover}`, "Move money", () =>
-        new EntryModal(this.app, this.plugin, null, { move: true, to: sf.account.name, account: coverFrom(sf, d.accounts, d.rows, today)?.name, amount: Math.ceil(-sf.low / 1000) * 1000 }).open());
+        new EntryModal(this.app, this.plugin, null, { move: true, to: sf.account.name, account: coverFrom(sf, d.accounts, d.rows, today)?.name, amount: Math.ceil(-sf.low / 1000) * 1000 }).open(), true);
     }
     for (const s of this.plugin.settings.shortfallOn ? creditRunningOut(creditStates(d.accounts, d.rows, d.bills, today), today) : []) {
       const f = s.firstShort!;
       const when = f.date < today ? `was due ${niceDate(f.date, today)}` : f.date === today ? "is due today" : `is due ${niceDate(f.date, today)}`;
       line(`${s.account.name}: ${this.cur(s.now)} of credit won't cover ${f.bill.name} (${this.cur(-f.change)}), which ${when}. Top up ${this.cur(f.short)}.`, "Top up", () =>
-        new EntryModal(this.app, this.plugin, null, { move: true, to: s.account.name, account: topUpFrom(s.account, d.accounts, d.rows, today)?.name, amount: f.short, what: "Top up" }).open());
+        new EntryModal(this.app, this.plugin, null, { move: true, to: s.account.name, account: topUpFrom(s.account, d.accounts, d.rows, today)?.name, amount: f.short, what: "Top up" }).open(), true);
     }
     if (d.extra.length) line(`${d.extra.length} posting${d.extra.length === 1 ? " was" : "s were"} made on two devices. Counted once.`, "Tidy", () => void this.plugin.store.tidy());
     if (d.problems.length) {
@@ -244,7 +263,15 @@ export class LedgerView extends ItemView {
         else if (this.plugin.store.textOf(p.path)) button(r, "Fix", { on: () => new FixModal(this.app, this.plugin, p).open() });
       }
     }
-    if (box.childElementCount) body.appendChild(box);
+    // Three at a time: the rest wait behind a line, so the month itself stays in view.
+    box.prepend(...soon);
+    const lines = Array.from(box.children);
+    if (lines.length > 4) {
+      const more = box.createEl("details");
+      more.createEl("summary", { text: `${lines.length - 3} more to look at` });
+      more.append(...lines.slice(3));
+    }
+    if (lines.length) body.appendChild(box);
   }
   private async openNote(path: string, line = 0): Promise<void> {
     const f = this.app.vault.getAbstractFileByPath(path);
@@ -318,8 +345,10 @@ export class LedgerView extends ItemView {
     const cats = left.createDiv({ cls: C("card") });
     const ch = cats.createDiv({ cls: C("card-head") });
     ch.createDiv({ cls: C("card-title"), text: "Where it went" });
-    button(ch, "This month", { icon: "calendar-range", label: `A different budget for ${monthName(this.month)} only`, on: () => new MonthBudgetModal(this.app, this.plugin, this.month).open() });
-    button(ch, "Budget", { icon: "sliders-horizontal", on: () => new BudgetModal(this.app, this.plugin).open() });
+    moreBtn(ch, "Budgets", () => [
+      { title: "Budget and categories", icon: "sliders-horizontal", run: () => new BudgetModal(this.app, this.plugin).open() },
+      { title: `Budget for ${monthName(this.month)} only`, icon: "calendar-range", run: () => new MonthBudgetModal(this.app, this.plugin, this.month).open() },
+    ], C("icon-btn"));
     if (!s.lines.length) cats.createDiv({ cls: C("muted"), text: "Nothing spent yet." });
     const top = Math.max(1, ...s.lines.map((l) => l.spent));
     const pace = this.month === monthOf(today) && this.plugin.settings.paceOn ? headingOver(today, this.side, d.rows, d.ix, this.plugin.store.catsAt(this.month), d.bills) : [];
@@ -577,8 +606,10 @@ export class LedgerView extends ItemView {
     if (bills.length) top.createDiv({ cls: C("muted"), text: `${this.cur(bills.reduce((s, b) => s + monthly(b), 0))} a month on average · ${this.cur(bills.reduce((s, b) => s + yearly(b), 0))} a year` });
     const acts = top.createDiv({ cls: C("chips") });
     button(acts, "Add a bill", { icon: "plus", on: () => new BillModal(this.app, this.plugin, null).open() });
-    button(acts, "Add income", { on: () => new BillModal(this.app, this.plugin, null, "income").open() });
-    button(acts, "Add a regular transfer", { on: () => new BillModal(this.app, this.plugin, null, "transfer").open() });
+    moreBtn(acts, "Add income or a transfer", () => [
+      { title: "Add income", icon: "arrow-down-left", run: () => new BillModal(this.app, this.plugin, null, "income").open() },
+      { title: "Add a regular transfer", icon: "arrow-right-left", run: () => new BillModal(this.app, this.plugin, null, "transfer").open() },
+    ], C("icon-btn"));
 
     const drafts = d.bills.filter((b) => !b.active && !b.lastPosted);
     if (drafts.length) {
@@ -697,7 +728,7 @@ export class LedgerView extends ItemView {
     button(chips, "Add a purchase", { icon: "plus", label: "Add a metal purchase", on: () => new MetalLotModal(this.app, this.plugin, null).open() });
     if (held.length) button(chips, "Record a sale", { icon: "hand-coins", label: "Record a sale of metal", on: () => new SaleModal(this.app, this.plugin).open() });
     if (prices.on && held.length) {
-      const r = button(chips, prices.fetching ? "Fetching…" : "Refresh prices", { icon: "refresh-cw", label: "Fetch prices now", on: () => void prices.refresh(held, true) });
+      const r = iconButton(chips, "refresh-cw", prices.fetching ? "Fetching prices" : "Fetch prices now", () => void prices.refresh(held, true));
       r.disabled = prices.fetching;
     }
 
@@ -929,9 +960,11 @@ export class LedgerView extends ItemView {
     }
     const chips = createDiv({ cls: C("chips") });
     button(chips, "New account", { icon: "plus", label: "Add an account", on: () => new AccountModal(this.app, this.plugin, null).open() });
-    button(chips, "Lent or borrowed", { icon: "users", label: "Add someone you lend to or borrow from", on: () => new AccountModal(this.app, this.plugin, null, PERSON).open() });
-    if (d.accounts.some(canSplit)) button(chips, "New pot", { icon: "plus", label: "Add a pot", on: () => new PotModal(this.app, this.plugin).open() });
     if (d.accounts.filter((a) => !a.closed).length > 1) button(chips, "Move money", { icon: "arrow-right-left", label: "Move money between accounts", on: () => new EntryModal(this.app, this.plugin, null, { move: true }).open() });
+    moreBtn(chips, "Add a pot or a person", () => [
+      ...(d.accounts.some(canSplit) ? [{ title: "New pot", icon: "piggy-bank", run: () => new PotModal(this.app, this.plugin).open() }] : []),
+      { title: "Lent or borrowed", icon: "users", run: () => new AccountModal(this.app, this.plugin, null, PERSON).open() },
+    ], C("icon-btn"));
     if (pts.length > 1) {
       const diff = pts[pts.length - 1].total - pts[pts.length - 2].total;
       hero.createDiv({ cls: C("muted"), text: `${diff < 0 ? "↓ down" : "↑ up"} ${this.cur(Math.abs(diff))} since the end of ${monthName(pts[pts.length - 2].month).split(" ")[0]}` });

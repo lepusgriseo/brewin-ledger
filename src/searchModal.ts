@@ -1,13 +1,13 @@
 // Search every entry, across all months, and open any of them; or select several and change their
 // category, account or name in one go.
 
-import { App, Notice } from "obsidian";
+import { App, Notice, Platform } from "obsidian";
 import type BrewinLedgerPlugin from "./main";
 import { ReceiptFilter, matcher } from "./search";
 import { Row, mainOf, subOf } from "./table";
 import { money } from "./money";
 import { niceDate, todayISO } from "./dates";
-import { C, LedgerModal, accountOptions, button, categoryOptions, segments, selectField, sure, tappable, textField } from "./ui";
+import { C, LedgerModal, accountOptions, button, categoryOptions, iconButton, segments, selectField, sure, tappable, textField } from "./ui";
 import { EntryModal } from "./entryModal";
 
 const PAGE = 80;
@@ -26,10 +26,24 @@ export class SearchModal extends LedgerModal {
   }
   onOpen(): void {
     const el = this.contentEl;
-    const input = el.createEl("input", { cls: C("search"), attr: { type: "search", placeholder: "Name, amount, account, category, note or date", "aria-label": "Search entries", autocomplete: "off", enterkeyhint: "search" } });
+    const row = el.createDiv({ cls: C("search-row") });
+    const input = row.createEl("input", { cls: C("search"), attr: { type: "search", placeholder: "Name, amount, account, category, note or date", "aria-label": "Search entries", autocomplete: "off", enterkeyhint: "search" } });
     input.value = this.query;
-    el.createDiv({ cls: C("muted"), text: "Every word must match. >50 or <10 for amounts, 2026-11 or november for a month." });
-    segments<ReceiptFilter>(el, "Receipts", [["any", "All"], ["with", "With a receipt"], ["without", "Without"]], this.receipts, (v) => {
+    // On a phone the receipts filter and the hints wait behind a button, so the entries start higher.
+    let open = !Platform.isPhone;
+    const fold = createDiv({ cls: C("list") });
+    const sliders = iconButton(row, "sliders-horizontal", "Filters and hints", () => {
+      open = !open;
+      show();
+    });
+    const show = () => {
+      fold.toggleClass("is-hidden", !open);
+      sliders.setAttr("aria-expanded", open ? "true" : "false");
+    };
+    show();
+    el.append(fold);
+    fold.createDiv({ cls: C("muted"), text: "Every word must match. >50 or <10 for amounts, 2026-11 or november for a month." });
+    segments<ReceiptFilter>(fold, "Receipts", [["any", "All"], ["with", "Receipt"], ["without", "No receipt"]], this.receipts, (v) => {
       this.receipts = v;
       this.shown = PAGE;
       draw();
